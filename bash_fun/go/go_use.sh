@@ -25,6 +25,7 @@ go_use () {
     # 1.21: ../Cellar/go/1.21.4/bin/go
     list="$( cat << EOF
   1.23: ../Cellar/go@1.23/1.23.7/bin/go
+  1.25: /usr/local/go/bin/go
 EOF
 
 )"
