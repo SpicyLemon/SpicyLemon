@@ -26,6 +26,7 @@ go_use () {
     list="$( cat << EOF
   1.23: ../Cellar/go@1.23/1.23.7/bin/go
   1.25: ../Cellar/go@1.25/1.25.9/bin/go
+  1.27: ../Cellar/go/1.27.3/bin/go
 EOF
 
 )"
