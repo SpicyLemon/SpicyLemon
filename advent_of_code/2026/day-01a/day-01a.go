@@ -25,9 +25,7 @@ func Solve(params *Params) (string, error) {
 	Debugf("Parsed Input:\n%s", input)
 	// TODO: Solve the problem!
 	top3 := GetTopN(3, input.IDs)
-	if debug {
-		Stderrf("Top 3: " + strings.Join(top3, "  "))
-	}
+	Stdoutf("Top 3: " + strings.Join(top3, "  "))
 	vals, err := StringsToInts(top3)
 	if err != nil {
 		return "", err
