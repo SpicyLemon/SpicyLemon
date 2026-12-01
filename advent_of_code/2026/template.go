@@ -48,7 +48,7 @@ func ParseInput(lines []string) (*Input, error) {
 	defer FuncEnding(FuncStarting())
 	rv := Input{}
 	// TODO: Update this to parse the lines and create the puzzle input.
-	// ParseGridOfStrings(lines) or ParseGridOfInts(lines)
+	// ParseGridOfStrings(lines) or ParseGridOfInts(lines) or StringsToInts(lines)
 	for i, line := range lines {
 		// SplitParseInts(line) []int  or  SplitParseIntsD(line, ",")
 		_, _ = i, line
@@ -78,6 +78,19 @@ const (
 	MAX_UINT64 = uint64(18_446_744_073_709_551_615)
 	MAX_UINT   = uint(18_446_744_073_709_551_615)
 )
+
+// StringsToInts converts each provided string to an int.
+func StringsToInts(strs []string) ([]int, error) {
+	rv := make([]int, len(strs))
+	var err error
+	for i, str := range strs {
+		rv[i], err = strconv.Atoi(str)
+		if err != nil {
+			return nil, fmt.Errorf("could not convert %q to int: %w", str, err)
+		}
+	}
+	return rv, nil
+}
 
 // ParseGridOfStrings parses multiple lines into a grid of 1-char strings.
 func ParseGridOfStrings(lines []string) [][]string {
