@@ -35,6 +35,7 @@ const (
 
 // CountSquares returns the number of squares patterns (at any orientation) found in trees in the provided grid.
 func CountSquares(grid [][]string) int {
+	defer FuncEndingAlways(FuncStartingAlways())
 	// First identify all the trees so we can looop through just those points.
 	var trees []*Point
 	for r := 0; r < len(grid); r++ {
