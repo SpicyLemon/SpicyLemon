@@ -33,7 +33,9 @@ const (
 	EMPTY = "."
 )
 
+// CountSquares returns the number of squares patterns (at any orientation) found in trees in the provided grid.
 func CountSquares(grid [][]string) int {
+	// First identify all the trees so we can looop through just those points.
 	var trees []*Point
 	for r := 0; r < len(grid); r++ {
 		for c := 0; c < len(grid[r]); c++ {
@@ -43,7 +45,14 @@ func CountSquares(grid [][]string) int {
 		}
 	}
 
+	// Keep track of squares that we've seen in a way that deduplicates things
+	// (because I haven't proved to myself that there aren't duplicates being found).
+	// The keys here are a make-up of the 4 points, e.g. "[(0,1)(2,3)(4,5)(6,7)]".
+	// The Square type sorts them so that two squares with the same points will always
+	// have the points in the same order, and thus their strings will also be equal.
 	known := make(map[string]*Square)
+
+	// Loop through each pair of trees and see if they're the side of a square set of trees.
 	for i := 0; i < len(trees)-1; i++ {
 		for j := i + 1; j < len(trees); j++ {
 			sq := FindSquare(trees[i], trees[j], grid)
@@ -56,6 +65,8 @@ func CountSquares(grid [][]string) int {
 	return len(known)
 }
 
+// FindSquare will use the two provided Points to calculate the 3rd and 4th points in the square.
+// Then, if those 4 points all have trees, it returns a Square of those points.
 func FindSquare(c1, c2 *Point, grid [][]string) *Square {
 	dx := c2.X - c1.X
 	dy := c2.Y - c1.Y
@@ -80,6 +91,7 @@ func IsTree(p *Point, grid [][]string) bool {
 	return IsInGrid(p, grid) && grid[p.Y][p.X] == TREE
 }
 
+// CountSquaredSquares returns the number of square patterns found in trees that orient with the grid.
 func CountSquaredSquares(grid [][]string) int {
 	defer FuncEndingAlways(FuncStartingAlways())
 	rv := 0
