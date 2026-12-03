@@ -45,6 +45,6 @@ for f in "${files[@]}"; do
     "${gofmtcmd[@]}" "$f"
     printf 'golangci-lint ... '
     "${lintcicmd[@]}" "$f"
-    printf 'Done\n'
+    # printf 'Done\n'
 done
 

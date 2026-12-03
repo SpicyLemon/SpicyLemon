@@ -706,12 +706,12 @@ func CreateIndexedGridString[S ~[]E, E XY](vals [][]string, colorPoints S, highl
 	// Start with the top index lines shifted right a bit to account for row indexes in the lines to follow.
 	var rv strings.Builder
 	for _, l := range topIndexLines {
-		rv.WriteString(fmt.Sprintf("%s%s\n", blankLead, l))
+		fmt.Fprintf(&rv, "%s%s\n", blankLead, l)
 	}
 
 	// Add all the line numbers, and cells (with the desired coloring/marking).
 	for y, r := range vals {
-		rv.WriteString(fmt.Sprintf(leadFmt, y))
+		fmt.Fprintf(&rv, leadFmt, y)
 		for x := 0; x < width; x++ {
 			v := ""
 			if x < len(r) {
