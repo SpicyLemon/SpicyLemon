@@ -63,6 +63,8 @@ if [[ "$fromDayNum" -eq "$newDayNum" && "$fromDayPart" == 'a' && "$newDayPart" =
     printf '  Content copied from: %s/\n' "$fromDayDir"
 else
     cp template.go "$newDayDir/$newDayDir.go"
+    touch "$newDayDir/example.input"
+    touch "$newDayDir/actual.input"
     printf '  Content copied from: template\n'
 fi
 printf '         Program file: %s/%s\n' "$fullNewDir" "$newDayDir.go"
