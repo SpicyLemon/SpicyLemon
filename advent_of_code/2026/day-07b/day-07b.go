@@ -34,6 +34,9 @@ func Solve(params *Params) (string, error) {
 	if debug {
 		OutputPointsMapInfo(points)
 	}
+	if p, ok := points["X"]; ok {
+		return fmt.Sprintf("%d,%d", p.X, p.Y), nil
+	}
 	x, err := FindX(points)
 	if err != nil {
 		return "", err
@@ -69,11 +72,14 @@ func FindX(points map[string]*Point) (*Point, error) {
 			if !GridHas(p4.X, p4.Y, grid) {
 				continue
 			}
+			if debug {
+				Debugf("Found square: %s%s %s%s %s%s %s%s", names[i], p1, names[j], p2, grid[p3.Y][p3.X], p3, grid[p4.Y][p4.X], p4)
+			}
 			squares = append(squares, NewSquare(min(p1.X, p2.X), min(p1.Y, p3.Y), max(p1.X, p2.X), max(p1.Y, p3.Y)))
 		}
 	}
 
-	Debugf("Found %d squares.", len(squares))
+	Debugf("Found %d squares: %s", len(squares), squares)
 	if len(squares) == 0 {
 		return nil, errors.New("unable to find any squares")
 	}
@@ -242,11 +248,13 @@ func LocatePoints(locations []*Location) (map[string]*Point, error) {
 	}
 	for _, loc := range locations {
 		// If the location is between two, it's an edge to each of those two.
-		if len(loc.Ref1) == 0 || len(loc.Ref2) == 0 {
-			continue
+		if len(loc.Ref1) > 0 && len(loc.Ref2) > 0 {
+			locMap[loc.Ref1].WithEdge(loc)
+			locMap[loc.Ref2].WithEdge(loc)
 		}
-		locMap[loc.Ref1].WithEdges(loc)
-		locMap[loc.Ref2].WithEdges(loc)
+		if len(loc.DRef) > 0 {
+			locMap[loc.DRef].WithFrom(loc)
+		}
 	}
 
 	known := make(map[string]*LocSolver)
@@ -292,6 +300,7 @@ type LocSolver struct {
 	Name     string
 	Loc      *Point
 	Directs  []*Location
+	Froms    []*Location
 	Deltas   []*Location
 	Betweens []*Location
 	Edges    []*Location
@@ -314,9 +323,15 @@ func (s *LocSolver) Also(loc *Location) {
 	}
 }
 
-func (s *LocSolver) WithEdges(locs ...*Location) {
+func (s *LocSolver) WithEdge(locs *Location) {
 	if s != nil {
-		s.Edges = append(s.Edges, locs...)
+		s.Edges = append(s.Edges, locs)
+	}
+}
+
+func (s *LocSolver) WithFrom(loc *Location) {
+	if s != nil {
+		s.Froms = append(s.Froms, loc)
 	}
 }
 
@@ -346,6 +361,14 @@ func (s *LocSolver) TrySolve(known map[string]*LocSolver) bool {
 		if ref1 != nil && ref2 != nil {
 			Debugf("Solving %s using between", s.Name)
 			s.Loc = NewPoint((ref1.Loc.X+ref2.Loc.X)/2, (ref1.Loc.Y+ref2.Loc.Y)/2)
+			return true
+		}
+	}
+	for _, loc := range s.Froms {
+		dref := known[loc.Name]
+		if dref != nil {
+			Debugf("Solving %s using from", s.Name)
+			s.Loc = NewPoint(dref.Loc.X-loc.Delta.X, dref.Loc.Y-loc.Delta.Y)
 			return true
 		}
 	}
