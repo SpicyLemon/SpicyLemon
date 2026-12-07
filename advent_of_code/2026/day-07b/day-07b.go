@@ -58,6 +58,7 @@ func FindX(points map[string]*Point) (*Point, error) {
 		for j := i + 1; j < len(names); j++ {
 			p1 := points[names[i]]
 			p2 := points[names[j]]
+			// Debugf("%d: %d: Checking for square starting with %s and %s", i, j, p1, p2)
 			dx := p2.X - p1.X
 			dy := p2.Y - p1.Y
 			p3 := NewPoint(p1.X-dy, p1.Y+dx)
@@ -179,7 +180,8 @@ func GridHas(x, y int, grid map[int]map[int]string) bool {
 func OutputPointsMapInfo(points map[string]*Point) {
 	minX, maxX := math.MaxInt, 0
 	minY, maxY := math.MaxInt, 0
-	for i, name := range slices.Sorted(maps.Keys(points)) {
+	names := slices.Sorted(maps.Keys(points))
+	for i, name := range names {
 		p := points[name]
 		Stdoutf("%d: %s is at %s", i, name, p)
 		if p.X < minX {
@@ -195,8 +197,36 @@ func OutputPointsMapInfo(points map[string]*Point) {
 			maxY = p.Y
 		}
 	}
-	Stdoutf("x: [%d, %d] (%d)", minX, maxX, maxX-minX+1)
-	Stdoutf("y: [%d, %d] (%d)", minY, maxY, maxY-minY+1)
+	width := maxX - minX + 1
+	height := maxY - minY + 1
+	Stdoutf("x: [%d, %d] (%d)", minX, maxX, width)
+	Stdoutf("y: [%d, %d] (%d)", minY, maxY, height)
+	if width < 1000 {
+		return
+	}
+
+	grid := make([][]int, 1+height/100)
+	for y := range grid {
+		grid[y] = make([]int, 1+width/100)
+	}
+
+	for _, name := range names {
+		p := points[name]
+		grid[(p.Y-minY)/100][(p.X-minX)/100]++
+	}
+	var maxPs []*Point
+	maxCount := 0
+	for y, row := range grid {
+		for x, count := range row {
+			if count > maxCount {
+				maxCount = count
+				maxPs = []*Point{NewPoint(x, y)}
+			} else if count == maxCount {
+				maxPs = append(maxPs, NewPoint(x, y))
+			}
+		}
+	}
+	Stdoutf("%s", CreateIndexedGridStringNums(grid, maxPs, maxPs))
 }
 
 func LocatePoints(locations []*Location) (map[string]*Point, error) {
