@@ -32,155 +32,13 @@ func Solve(params *Params) (string, error) {
 	}
 	Debugf("found %d points", len(points))
 	if debug {
-		OutputPointsMapInfo(points)
+		// OutputPointsMapInfo(points)
 	}
-	if p, ok := points["X"]; ok {
-		return fmt.Sprintf("%d,%d", p.X, p.Y), nil
+	p, ok := points["X"]
+	if !ok {
+		return "", errors.New("could not solve for X")
 	}
-	x, err := FindX(points)
-	if err != nil {
-		return "", err
-	}
-	return fmt.Sprintf("%d,%d", x.X, x.Y), nil
-}
-
-func FindX(points map[string]*Point) (*Point, error) {
-	defer FuncEnding(FuncStarting())
-	names := slices.Sorted(maps.Keys(points))
-	grid := make(map[int]map[int]string)
-	for _, name := range names {
-		p := points[name]
-		if grid[p.Y] == nil {
-			grid[p.Y] = make(map[int]string)
-		}
-		grid[p.Y][p.X] = name
-	}
-
-	var squares []*Square
-	for i := 0; i < len(names)-1; i++ {
-		for j := i + 1; j < len(names); j++ {
-			p1 := points[names[i]]
-			p2 := points[names[j]]
-			// Debugf("%d: %d: Checking for square starting with %s and %s", i, j, p1, p2)
-			dx := p2.X - p1.X
-			dy := p2.Y - p1.Y
-			p3 := NewPoint(p1.X-dy, p1.Y+dx)
-			if !GridHas(p3.X, p3.Y, grid) {
-				continue
-			}
-			p4 := NewPoint(p2.X-dy, p2.Y+dx)
-			if !GridHas(p4.X, p4.Y, grid) {
-				continue
-			}
-			if debug {
-				Debugf("Found square: %s%s %s%s %s%s %s%s", names[i], p1, names[j], p2, grid[p3.Y][p3.X], p3, grid[p4.Y][p4.X], p4)
-			}
-			squares = append(squares, NewSquare(min(p1.X, p2.X), min(p1.Y, p3.Y), max(p1.X, p2.X), max(p1.Y, p3.Y)))
-		}
-	}
-
-	Debugf("Found %d squares: %s", len(squares), squares)
-	if len(squares) == 0 {
-		return nil, errors.New("unable to find any squares")
-	}
-
-	byCenter := make(map[string][]*Square)
-	maxCount := 0
-	maxKey := ""
-	for _, square := range squares {
-		k := square.Center().String()
-		byCenter[k] = append(byCenter[k], square)
-		if len(byCenter[k]) > maxCount {
-			maxCount = len(byCenter[k])
-			maxKey = k
-		}
-	}
-
-	return byCenter[maxKey][0].Center(), nil
-}
-
-type Square struct {
-	MinX int
-	MaxX int
-	MinY int
-	MaxY int
-}
-
-func NewSquare(minX, minY, maxX, maxY int) *Square {
-	return &Square{
-		MinX: minX,
-		MaxX: maxX,
-		MinY: minY,
-		MaxY: maxY,
-	}
-}
-
-func (s *Square) String() string {
-	if s == nil {
-		return "<nil:Square>"
-	}
-	return fmt.Sprintf("(%d,%d)-(%d,%d)", s.MinX, s.MaxX, s.MinY, s.MaxY)
-}
-
-func (s *Square) Center() *Point {
-	return NewPoint((s.MaxX-s.MinX)/2, (s.MaxY-s.MinY)/2)
-}
-
-// FindXInPoints tries to find an X drawn in the given points.
-// It doesn't work. It gets stuck at size 1. So the x must be bigger?
-func FindXInPoints(points map[string]*Point) (*Point, error) {
-	defer FuncEnding(FuncStarting())
-	names := slices.Sorted(maps.Keys(points))
-	grid := make(map[int]map[int]string)
-	for _, name := range names {
-		p := points[name]
-		if grid[p.Y] == nil {
-			grid[p.Y] = make(map[int]string)
-		}
-		grid[p.Y][p.X] = name
-	}
-
-	toCheck := names
-	for size := 1; size < len(points); size++ {
-		var newToCheck []string
-		for _, name := range toCheck {
-			if IsX(points[name], size, grid) {
-				newToCheck = append(newToCheck, name)
-			}
-		}
-		if len(newToCheck) == 1 {
-			return points[newToCheck[0]], nil
-		}
-		if len(newToCheck) == 0 {
-			return nil, fmt.Errorf("got stuck finding x at size %d", size)
-		}
-		toCheck = newToCheck
-	}
-	return nil, fmt.Errorf("failed to find x")
-}
-
-func IsX(center *Point, size int, grid map[int]map[int]string) bool {
-	if !GridHas(center.X, center.Y, grid) {
-		Debugf("%s is not an x because its not in the grid.", center)
-		return false
-	}
-	for s := 1; s <= size; s++ {
-		xl := center.X - s
-		xr := center.X + s
-		yt := center.Y - s
-		yb := center.Y + s
-		if !GridHas(xl, yt, grid) || !GridHas(xr, yt, grid) || !GridHas(xr, yb, grid) || !GridHas(xl, yb, grid) {
-			return false
-		}
-	}
-	return true
-}
-
-func GridHas(x, y int, grid map[int]map[int]string) bool {
-	if grid[y] != nil && len(grid[y][x]) > 0 {
-		return true
-	}
-	return false
+	return fmt.Sprintf("%d,%d", p.X, p.Y), nil
 }
 
 func OutputPointsMapInfo(points map[string]*Point) {
@@ -257,6 +115,9 @@ func LocatePoints(locations []*Location) (map[string]*Point, error) {
 		}
 	}
 
+	names := slices.Sorted(maps.Keys(locMap))
+	Debugf("There are %d names and %d location rules.", len(names), len(locations))
+
 	known := make(map[string]*LocSolver)
 	toKnow := make(map[string]*LocSolver)
 	for _, ls := range locMap {
@@ -270,8 +131,10 @@ func LocatePoints(locations []*Location) (map[string]*Point, error) {
 		}
 	}
 
+	i := 0
 	for len(known) < len(locMap) {
-		Debugf("Solver loop. known: %d, toKnow: %d", len(known), len(toKnow))
+		i++
+		Debugf("%d: Solver loop. known: %d, toKnow: %d", i, len(known), len(toKnow))
 		// Start by trying to solve any of the ones worth trying to solve.
 		var solved []string
 		for name, ls := range toKnow {
@@ -293,6 +156,16 @@ func LocatePoints(locations []*Location) (map[string]*Point, error) {
 	for name, ls := range known {
 		rv[name] = ls.Loc
 	}
+
+	// Go through the unknowns looking for ones with 3 or more equations.
+	// TODO: Finish this.
+	for _, name := range names {
+		loc := locMap[name]
+		if loc.EquationsCount() >= 3 {
+			Debugf("%s", loc.Details())
+		}
+	}
+
 	return rv, nil
 }
 
@@ -335,14 +208,17 @@ func (s *LocSolver) WithFrom(loc *Location) {
 	}
 }
 
-func (s *LocSolver) GetRefs() []string {
-	var rv []string
-	for _, loc := range s.Deltas {
-		rv = append(rv, loc.DRef)
-	}
-	for _, loc := range s.Betweens {
-		rv = append(rv, loc.Ref1, loc.Ref2)
-	}
+func (s *LocSolver) EquationsCount() int {
+	return len(s.Directs) + len(s.Froms) + len(s.Deltas) + len(s.Betweens) + len(s.Edges)
+}
+
+func (s *LocSolver) GetAllEquations() []*Location {
+	rv := make([]*Location, 0, s.EquationsCount())
+	rv = append(rv, s.Directs...)
+	rv = append(rv, s.Froms...)
+	rv = append(rv, s.Deltas...)
+	rv = append(rv, s.Betweens...)
+	rv = append(rv, s.Edges...)
 	return rv
 }
 
@@ -391,6 +267,21 @@ func (s *LocSolver) TrySolve(known map[string]*LocSolver) bool {
 
 func (s *LocSolver) String() string {
 	return fmt.Sprintf("%#v", s)
+}
+
+func (s *LocSolver) Details() string {
+	var rv strings.Builder
+	fmt.Fprintf(&rv, "Location Solver %q:", s.Name)
+	if s.Loc != nil {
+		fmt.Fprintf(&rv, " %s", s.Loc)
+	}
+	count := len(s.Directs) + len(s.Deltas) + len(s.Froms) + len(s.Betweens) + len(s.Edges)
+	fmt.Fprintf(&rv, " has %d equations", count)
+	for i, loc := range s.GetAllEquations() {
+		rv.WriteByte('\n')
+		fmt.Fprintf(&rv, "%d: %s", i, loc)
+	}
+	return rv.String()
 }
 
 type Location struct {
