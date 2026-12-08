@@ -61,7 +61,7 @@ func PlaceNodes(nodes map[int]*Node) ([][]*Node, error) {
 		return nil, fmt.Errorf("invalid nodes: %v", unknown)
 	}
 	if len(corners) != 4 {
-		return nil, fmt.Errorf("invlid corners (%d): %v", len(corners), corners)
+		return nil, fmt.Errorf("invalid corners (%d): %v", len(corners), corners)
 	}
 
 	width := 1 + (len(corners)+len(edges))/4
@@ -254,9 +254,8 @@ func (n *Node) ValString() string {
 	return strconv.Itoa(n.Val)
 }
 
-func (n *Node) WithTos(tos ...int) *Node {
+func (n *Node) WithTos(tos ...int) {
 	n.Tos = append(n.Tos, tos...)
-	return n
 }
 
 type Connection struct {

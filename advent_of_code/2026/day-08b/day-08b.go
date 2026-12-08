@@ -34,7 +34,7 @@ func Solve(params *Params) (string, error) {
 		Stdoutf("Answer (the old way): %q", answer)
 	}
 	answer := GetPassword(input.Seed, input.Start, input.Length)
-	return fmt.Sprintf("%s", answer), nil
+	return answer, nil
 }
 
 func GetPassword(seed string, start, length int) string {

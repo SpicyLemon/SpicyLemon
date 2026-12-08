@@ -132,7 +132,7 @@ func (s *LocSolver) Also(loc *Location) {
 }
 
 func (s *LocSolver) GetRefs() []string {
-	var rv []string
+	rv := make([]string, len(s.Deltas), 2*len(s.Betweens))
 	for _, loc := range s.Deltas {
 		rv = append(rv, loc.DRef)
 	}

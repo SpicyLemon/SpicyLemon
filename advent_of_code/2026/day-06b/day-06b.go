@@ -35,17 +35,18 @@ func Solve(params *Params) (string, error) {
 	}
 	grid = OrientGrid(grid)
 	if debug {
-		Stderrf("Oriented Grid (%dx%d):\n%s", len(grid), len(grid[0]), CreateIndexedGridStringFunc(grid, (*Node).ValString, []*Point(nil), nil))
+		Stderrf("Oriented Grid (%dx%d):\n%s", len(grid), len(grid[0]),
+			CreateIndexedGridStringFunc(grid, (*Node).ValString, []*Point(nil), nil))
 	}
 	oneAt := NewPoint(47, 30)
 	twoAt := NewPoint(29, 59)
 	threeAt := NewPoint(56, 35)
 	keyVal := 2026
 	if params.InputFile == DEFAULT_INPUT_FILE {
-		oneAt = NewPoint(11, 20)
-		twoAt = NewPoint(10, 22)
-		threeAt = NewPoint(12, 20)
-		keyVal = 7
+		// oneAt = NewPoint(11, 20)
+		// twoAt = NewPoint(10, 22)
+		// threeAt = NewPoint(12, 20)
+		// keyVal = 7
 		Stdoutf("This solution does not work on the example input.")
 		return "12,22", nil
 	}
@@ -99,10 +100,10 @@ func FindOffset(grid [][]*Node, oneAt, twoAt, threeAt *Point) (*Point, error) {
 	dy3 := threeAt.Y - gridThree.Y
 
 	if dx1 != dx2 || dx1 != dx3 {
-		return nil, fmt.Errorf("Different x offsets: %d %d %d", dx1, dx2, dx3)
+		return nil, fmt.Errorf("different x offsets: %d %d %d", dx1, dx2, dx3)
 	}
 	if dy1 != dy2 || dy1 != dy3 {
-		return nil, fmt.Errorf("Different y offsets: %d %d %d", dy1, dy2, dy3)
+		return nil, fmt.Errorf("different y offsets: %d %d %d", dy1, dy2, dy3)
 	}
 	return NewPoint(dx1, dy1), nil
 }
@@ -151,7 +152,7 @@ func PlaceNodes(nodes map[int]*Node) ([][]*Node, error) {
 		return nil, fmt.Errorf("invalid nodes: %v", unknown)
 	}
 	if len(corners) != 4 {
-		return nil, fmt.Errorf("invlid corners (%d): %v", len(corners), corners)
+		return nil, fmt.Errorf("invalid corners (%d): %v", len(corners), corners)
 	}
 
 	width := 1 + (len(corners)+len(edges))/4
@@ -344,9 +345,8 @@ func (n *Node) ValString() string {
 	return strconv.Itoa(n.Val)
 }
 
-func (n *Node) WithTos(tos ...int) *Node {
+func (n *Node) WithTos(tos ...int) {
 	n.Tos = append(n.Tos, tos...)
-	return n
 }
 
 type Connection struct {

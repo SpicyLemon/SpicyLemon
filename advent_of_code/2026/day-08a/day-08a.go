@@ -26,7 +26,7 @@ func Solve(params *Params) (string, error) {
 	Debugf("Parsed Input:\n%s", input)
 	fullSeed := ExtendSeed(input.Seed, input.Start+input.Length)
 	answer := string([]rune(fullSeed)[input.Start-1 : input.Start+input.Length-1])
-	return fmt.Sprintf("%s", answer), nil
+	return answer, nil
 }
 
 func ExtendSeed(seed string, length int) string {

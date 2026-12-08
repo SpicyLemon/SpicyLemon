@@ -31,9 +31,6 @@ func Solve(params *Params) (string, error) {
 		return "", err
 	}
 	Debugf("found %d points", len(points))
-	if debug {
-		// OutputPointsMapInfo(points)
-	}
 	p, ok := points["X"]
 	if !ok {
 		return "", errors.New("could not solve for X")
@@ -116,12 +113,13 @@ func LocatePoints(locations []*Location) (map[string]*Point, error) {
 	known := make(map[string]*LocSolver)
 	toKnow := make(map[string]*LocSolver)
 	for _, ls := range locMap {
-		if len(ls.Directs) == 1 {
+		switch {
+		case len(ls.Directs) == 1:
 			ls.Loc = ls.Directs[0].Loc
 			known[ls.Name] = ls
-		} else if len(ls.Directs) > 1 {
+		case len(ls.Directs) > 1:
 			return nil, fmt.Errorf("too many directs (%d): %s", len(ls.Directs), ls.Directs)
-		} else {
+		default:
 			toKnow[ls.Name] = ls
 		}
 	}
