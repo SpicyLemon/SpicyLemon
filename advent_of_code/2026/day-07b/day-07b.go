@@ -98,20 +98,15 @@ func LocatePoints(locations []*Location) (map[string]*Point, error) {
 
 	locMap := make(map[string]*LocSolver)
 	for _, loc := range locations {
-		if locMap[loc.Name] != nil {
-			locMap[loc.Name].Also(loc)
-		} else {
-			locMap[loc.Name] = NewLocSolver(loc)
+		for _, name := range loc.GetAllNames() {
+			if locMap[name] == nil {
+				locMap[name] = NewLocSolver(name)
+			}
 		}
 	}
 	for _, loc := range locations {
-		// If the location is between two, it's an edge to each of those two.
-		if len(loc.Ref1) > 0 && len(loc.Ref2) > 0 {
-			locMap[loc.Ref1].WithEdge(loc)
-			locMap[loc.Ref2].WithEdge(loc)
-		}
-		if len(loc.DRef) > 0 {
-			locMap[loc.DRef].WithFrom(loc)
+		for _, name := range loc.GetAllNames() {
+			locMap[name].Also(loc)
 		}
 	}
 
@@ -152,21 +147,106 @@ func LocatePoints(locations []*Location) (map[string]*Point, error) {
 		}
 	}
 
+	// Look for extended lines.
+	for _, ls := range locMap {
+		for _, l1 := range ls.Betweens {
+			l2a := locMap[l1.Ref1]
+			l2b := locMap[l1.Ref2]
+			locs := make([]*Location, 0, len(l2a.Betweens)+len(l2b.Betweens))
+			locs = append(locs, l2a.Betweens...)
+			locs = append(locs, l2b.Betweens...)
+			for _, l2 := range locs {
+				if line := GetExtendedLine(l1, l2); len(line) > 0 {
+					pts := make([]*Point, len(line))
+					for i := range pts {
+						l := locMap[line[i]]
+						if l != nil {
+							pts[i] = l.Loc
+						}
+					}
+					Stdoutf("Found extended line: %s = %s", line, pts)
+				}
+			}
+		}
+	}
+
+	xRelated := make(map[string]*LocSolver)
+	xRelated["X"] = locMap["X"]
+	justAdded := []string{"X"}
+	for len(justAdded) > 0 {
+		var toAdd []string
+		for _, name1 := range justAdded {
+			for _, name2 := range locMap[name1].GetAllNames() {
+				if xRelated[name2] == nil {
+					toAdd = append(toAdd, name2)
+				}
+			}
+		}
+		var added []string
+		for _, name2 := range toAdd {
+			// Gotta check it here too to prevent duplicates in added.
+			if xRelated[name2] == nil {
+				xRelated[name2] = locMap[name2]
+				added = append(added, name2)
+			}
+		}
+		justAdded = added
+	}
+
+	var xRelatedKnown, xRelatedUnknown []string
+	xRelatedUnknownLocs := make(map[int]struct{})
+	for name, ls := range xRelated {
+		if ls.Loc != nil {
+			xRelatedKnown = append(xRelatedKnown, name)
+		} else {
+			xRelatedUnknown = append(xRelatedUnknown, name)
+			for _, loc := range ls.GetAllLocations() {
+				xRelatedUnknownLocs[loc.ID] = struct{}{}
+			}
+		}
+	}
+
+	Debugf("There are %d related to X. %d are known, %d are unknown. There are %d equations involving unknown names.",
+		len(xRelated), len(xRelatedKnown), len(xRelatedUnknown), len(xRelatedUnknownLocs))
+
+	// And finally, convert all the known points into a map of name to Point.
 	rv := make(map[string]*Point)
 	for name, ls := range known {
 		rv[name] = ls.Loc
 	}
 
-	// Go through the unknowns looking for ones with 3 or more equations.
-	// TODO: Finish this.
-	for _, name := range names {
-		loc := locMap[name]
-		if loc.EquationsCount() >= 3 {
-			Debugf("%s", loc.Details())
-		}
+	return rv, nil
+}
+
+func GetExtendedLine(l1, l2 *Location) []string {
+	if len(l1.Ref1) == 0 || len(l1.Ref2) == 0 || len(l2.Ref1) == 0 || len(l2.Ref2) == 0 || l1.ID == l2.ID {
+		return nil
 	}
 
-	return rv, nil
+	// Looking for these lineups.
+	// l1      [Ref1 Name Ref2]
+	// l2           [Ref1 Name Ref2]
+	// l2 [Ref2 Name Ref1]
+	// l2           [Ref2 Name Ref1]
+	// l2 [Ref1 Name Ref2]
+
+	if l1.Name == l2.Ref1 {
+		if l1.Ref2 == l2.Name {
+			return []string{l1.Ref1, l1.Name, l1.Ref2, l2.Ref2}
+		}
+		if l1.Ref1 == l2.Name {
+			return []string{l2.Ref2, l1.Ref1, l1.Name, l1.Ref2}
+		}
+	}
+	if l1.Name == l2.Ref2 {
+		if l1.Ref2 == l2.Name {
+			return []string{l1.Ref1, l1.Name, l1.Ref2, l2.Ref1}
+		}
+		if l1.Ref1 == l2.Name {
+			return []string{l2.Ref1, l1.Ref1, l1.Name, l1.Ref2}
+		}
+	}
+	return nil
 }
 
 type LocSolver struct {
@@ -179,9 +259,8 @@ type LocSolver struct {
 	Edges    []*Location
 }
 
-func NewLocSolver(loc *Location) *LocSolver {
-	rv := &LocSolver{Name: loc.Name}
-	rv.Also(loc)
+func NewLocSolver(name string) *LocSolver {
+	rv := &LocSolver{Name: name}
 	return rv
 }
 
@@ -190,21 +269,17 @@ func (s *LocSolver) Also(loc *Location) {
 	case loc.Loc != nil:
 		s.Directs = append(s.Directs, loc)
 	case loc.Delta != nil:
-		s.Deltas = append(s.Deltas, loc)
+		if loc.Name == s.Name {
+			s.Deltas = append(s.Deltas, loc)
+		} else {
+			s.Froms = append(s.Froms, loc)
+		}
 	default:
-		s.Betweens = append(s.Betweens, loc)
-	}
-}
-
-func (s *LocSolver) WithEdge(locs *Location) {
-	if s != nil {
-		s.Edges = append(s.Edges, locs)
-	}
-}
-
-func (s *LocSolver) WithFrom(loc *Location) {
-	if s != nil {
-		s.Froms = append(s.Froms, loc)
+		if loc.Name == s.Name {
+			s.Betweens = append(s.Betweens, loc)
+		} else {
+			s.Edges = append(s.Edges, loc)
+		}
 	}
 }
 
@@ -212,14 +287,18 @@ func (s *LocSolver) EquationsCount() int {
 	return len(s.Directs) + len(s.Froms) + len(s.Deltas) + len(s.Betweens) + len(s.Edges)
 }
 
-func (s *LocSolver) GetAllEquations() []*Location {
-	rv := make([]*Location, 0, s.EquationsCount())
-	rv = append(rv, s.Directs...)
-	rv = append(rv, s.Froms...)
-	rv = append(rv, s.Deltas...)
-	rv = append(rv, s.Betweens...)
-	rv = append(rv, s.Edges...)
-	return rv
+func (s *LocSolver) GetAllLocations() []*Location {
+	return MergeSlices(s.Directs, s.Froms, s.Deltas, s.Betweens, s.Edges)
+}
+
+func (s *LocSolver) GetAllNames() []string {
+	names := make(map[string]struct{})
+	for _, loc := range s.GetAllLocations() {
+		for _, name := range loc.GetAllNames() {
+			names[name] = struct{}{}
+		}
+	}
+	return slices.Sorted(maps.Keys(names))
 }
 
 func (s *LocSolver) TrySolve(known map[string]*LocSolver) bool {
@@ -277,7 +356,7 @@ func (s *LocSolver) Details() string {
 	}
 	count := len(s.Directs) + len(s.Deltas) + len(s.Froms) + len(s.Betweens) + len(s.Edges)
 	fmt.Fprintf(&rv, " has %d equations", count)
-	for i, loc := range s.GetAllEquations() {
+	for i, loc := range s.GetAllLocations() {
 		rv.WriteByte('\n')
 		fmt.Fprintf(&rv, "%d: %s", i, loc)
 	}
@@ -286,6 +365,7 @@ func (s *LocSolver) Details() string {
 
 type Location struct {
 	Name  string
+	ID    int
 	Loc   *Point
 	Delta *Point
 	DRef  string
@@ -306,12 +386,30 @@ func (l *Location) String() string {
 	return fmt.Sprintf("%s is between %s and %s", l.Name, l.Ref1, l.Ref2)
 }
 
+func (l *Location) GetAllNames() []string {
+	rv := make([]string, 1, 3)
+	rv[0] = l.Name
+	if len(l.DRef) > 0 {
+		rv = append(rv, l.DRef)
+	}
+	if len(l.Ref1) > 0 {
+		rv = append(rv, l.Ref1)
+	}
+	if len(l.Ref2) > 0 {
+		rv = append(rv, l.Ref2)
+	}
+	return rv
+}
+
+var nextLocationID = 1
+
 func NewLocation(line string) (*Location, error) {
 	parts := strings.Split(line, " is ")
 	if len(parts) != 2 {
 		return nil, fmt.Errorf("unknown line format %q", line)
 	}
-	rv := &Location{Name: parts[0]}
+	rv := &Location{Name: parts[0], ID: nextLocationID}
+	nextLocationID++
 	var err error
 	switch {
 	case strings.HasPrefix(parts[1], "at "):
@@ -356,6 +454,14 @@ func ParsePoint(str string) (*Point, error) {
 		return nil, fmt.Errorf("invaalid y value %q from %q", parts[1], str)
 	}
 	return &Point{X: x, Y: y}, nil
+}
+
+func MergeSlices[V any](parts ...[]V) []V {
+	var rv []V
+	for _, part := range parts {
+		rv = append(rv, part...)
+	}
+	return rv
 }
 
 type Input struct {
