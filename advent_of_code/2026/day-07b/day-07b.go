@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -26,68 +25,66 @@ func Solve(params *Params) (string, error) {
 		return "", err
 	}
 	Debugf("Parsed Input:\n%s", input)
-	points, err := LocatePoints(input.Locations)
-	if err != nil {
-		return "", err
-	}
-	Debugf("found %d points", len(points))
-	p, ok := points["X"]
-	if !ok {
-		return "", errors.New("could not solve for X")
+	p := SolveEquationsForX(input.Locations)
+	if p == nil {
+		return "", errors.New("could find x")
 	}
 	return fmt.Sprintf("%d,%d", p.X, p.Y), nil
 }
 
-func OutputPointsMapInfo(points map[string]*Point) {
-	minX, maxX := math.MaxInt, 0
-	minY, maxY := math.MaxInt, 0
-	names := slices.Sorted(maps.Keys(points))
-	for i, name := range names {
-		p := points[name]
-		Stdoutf("%d: %s is at %s", i, name, p)
-		if p.X < minX {
-			minX = p.X
+func SolveEquationsForX(locations []*Location) *Point {
+	defer FuncEnding(FuncStarting())
+	rows := make([]map[string]float64, len(locations))
+	for i, loc := range locations {
+		row, x, y := make(map[string]float64), 0.0, 0.0
+		switch {
+		case loc.Loc != nil:
+			x = float64(loc.Loc.X)
+			y = float64(loc.Loc.Y)
+			row[loc.Name] = 1
+		case loc.Delta != nil:
+			x = float64(loc.Delta.X)
+			y = float64(loc.Delta.Y)
+			row[loc.Name] = 1
+			row[loc.DRef] = -1
+		default:
+			row[loc.Name] = 2
+			row[loc.Ref1] = -1
+			row[loc.Ref2] = -1
 		}
-		if p.X > maxX {
-			maxX = p.X
-		}
-		if p.Y < minY {
-			minY = p.Y
-		}
-		if p.Y > maxY {
-			maxY = p.Y
-		}
-	}
-	width := maxX - minX + 1
-	height := maxY - minY + 1
-	Stdoutf("x: [%d, %d] (%d)", minX, maxX, width)
-	Stdoutf("y: [%d, %d] (%d)", minY, maxY, height)
-	if width < 1000 {
-		return
+		row["x"] = x
+		row["y"] = y
+		rows[i] = row
 	}
 
-	grid := make([][]int, 1+height/100)
-	for y := range grid {
-		grid[y] = make([]int, 1+width/100)
-	}
-
-	for _, name := range names {
-		p := points[name]
-		grid[(p.Y-minY)/100][(p.X-minX)/100]++
-	}
-	var maxPs []*Point
-	maxCount := 0
-	for y, row := range grid {
-		for x, count := range row {
-			if count > maxCount {
-				maxCount = count
-				maxPs = []*Point{NewPoint(x, y)}
-			} else if count == maxCount {
-				maxPs = append(maxPs, NewPoint(x, y))
+	for i, row1 := range rows {
+		var pivot string
+		for k, v := range row1 {
+			if v != 0 && k != "x" && k != "y" {
+				pivot = k
+				break
+			}
+		}
+		for j, row2 := range rows {
+			c := row2[pivot] / row1[pivot]
+			if j != i && c != 0 {
+				for k, v := range row1 {
+					row2[k] -= v * c
+				}
 			}
 		}
 	}
-	Stdoutf("%s", CreateIndexedGridStringNums(grid, maxPs, maxPs))
+
+	for _, row := range rows {
+		if _, ok := row["X"]; ok {
+			x := int(row["x"] / row["X"])
+			y := int(row["y"] / row["X"])
+			return NewPoint(x, y)
+		}
+	}
+
+	Debugf("No X solution found.")
+	return nil
 }
 
 func LocatePoints(locations []*Location) (map[string]*Point, error) {
