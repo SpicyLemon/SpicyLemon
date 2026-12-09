@@ -39,7 +39,8 @@ func Solve(params *Params) (string, error) {
 		Stdoutf("Enhanced Mainboard:\n%s", CreateIndexedGridString(enhancedGrid, unknown, nil))
 		Stdoutf("There are %d damaged tiles (and %d good ones) ... (for a total of %d).", len(unknown), good, len(unknown)+good)
 	}
-	if IsCircuit(enhancedGrid) {
+
+	if ok, _ := CheckCircuit(NewPoint(0, 0), enhancedGrid); ok {
 		Stdoutf("We have a full circuit!")
 	} else {
 		Stdoutf("The circuit is not complete.")
@@ -51,19 +52,57 @@ func Solve(params *Params) (string, error) {
 }
 
 const (
-	ABOVE = "A"
-	BELOW = "B"
-	LEFT  = "L"
-	RIGHT = "R"
+	ABOVE = "ABOVE"
+	BELOW = "BELOW"
+	LEFT  = "LEFT"
+	RIGHT = "RIGHT"
 )
 
-func IsCircuit(grid [][]string) bool {
+// CheckCircuit will start at the provided point and check if the provided grid is a single circuit.
+// The first boolean returned is whether its a full single circuit.
+// The second boolean returned is whether its possible for the grid to have a full single circuit.
+// I.e. the first bool tells us when we're all done;
+// the second bool tells us whether its worth doing more work.
+func CheckCircuit(start *Point, grid [][]string) (bool, bool) {
+	cur := start.Copy()
+	visited := 0
+	var cameFrom string
+	switch grid[start.Y][start.X] {
+	case BL, BR:
+		cameFrom = BELOW
+	case AL, AR, VERT:
+		cameFrom = ABOVE
+	case HOR:
+		cameFrom = LEFT
+	}
+	// If it's an invalid starting spot, that'll get caught in the first iteration fo the loop.
+
+	var keepGoing bool
+	for (cur.X != start.X || cur.Y != start.Y) || visited == 0 {
+		Debugf("At (%3d, %3d) = %q, came from %s.", cur.X, cur.Y, grid[cur.Y][cur.X], cameFrom)
+		if cur.Y < 0 || cur.Y >= len(grid) || cur.X < 0 || cur.X >= len(grid[0]) {
+			// Tha path leads out of the grid. Not worth checking more.
+			Verbosef("Not a circuit. Ran out of bounds at (%d, %d)", cur.X, cur.Y)
+			return false, false
+		}
+		visited++
+		cur, cameFrom, keepGoing = followPath(grid, cur, cameFrom)
+		if cur == nil || !keepGoing {
+			return false, keepGoing
+		}
+	}
+	Debugf("At (%3d, %3d) = %q, came from %s.", cur.X, cur.Y, grid[cur.Y][cur.X], cameFrom)
+
+	// At this point, we know that there's at least one loop in the grid. We just now
+	// need to make sure it covers the whole grid (except for obstructions).
+
 	expectedCount := 0
 	for y, row := range grid {
 		for x, tile := range row {
 			if tile == DAM {
-				Verbosef("Not a circuit. Has damaged tile at (%d, %d).", x, y)
-				return false
+				// There's a small loop with stuff left to figure out. Not worth checking more
+				Debugf("Not a circuit. Has damaged tile at (%d, %d).", x, y)
+				return false, false
 			}
 			if tile != OBST {
 				expectedCount++
@@ -71,121 +110,98 @@ func IsCircuit(grid [][]string) bool {
 		}
 	}
 
-	x := 0
-	y := 0
-	visited := 0
-	cameFrom := BELOW
-	for (x != 0 || y != 0) || visited == 0 {
-		if y < 0 || y >= len(grid) || x < 0 || x >= len(grid[0]) {
-			Verbosef("Not a circuit. Ran out of bounds at (%d, %d)", x, y)
-			return false
-		}
-		visited++
-		Debugf("At (%3d, %3d) = %q, came from %s.", x, y, grid[y][x], cameFrom)
-		switch grid[y][x] {
-		case OBST, DAM:
-			Verbosef("Not a circuit. Ran into a %s at (%d, %d)", grid[y][x], x, y)
-			return false
-		case VERT:
-			switch {
-			case cameFrom == BELOW:
-				y--
-			case cameFrom == ABOVE:
-				y++
-			default:
-				Verbosef("Not a circuit. On %s but came from %s at (%d, %d)", grid[y][x], cameFrom, x, y)
-				return false
-			}
-		case HOR:
-			switch {
-			case cameFrom == RIGHT:
-				x--
-			case cameFrom == LEFT:
-				x++
-			default:
-				Verbosef("Not a circuit. On %s but came from %s at (%d, %d)", grid[y][x], cameFrom, x, y)
-				return false
-			}
-		case BR:
-			switch {
-			case cameFrom == BELOW:
-				x++
-				cameFrom = LEFT
-			case cameFrom == RIGHT:
-				y++
-				cameFrom = ABOVE
-			default:
-				Verbosef("Not a circuit. On %s but came from %s at (%d, %d)", grid[y][x], cameFrom, x, y)
-				return false
-			}
-		case BL:
-			switch {
-			case cameFrom == BELOW:
-				x--
-				cameFrom = RIGHT
-			case cameFrom == LEFT:
-				y++
-				cameFrom = ABOVE
-			default:
-				Verbosef("Not a circuit. On %s but came from %s at (%d, %d)", grid[y][x], cameFrom, x, y)
-				return false
-			}
-		case AR:
-			switch {
-			case cameFrom == ABOVE:
-				x++
-				cameFrom = LEFT
-			case cameFrom == RIGHT:
-				y--
-				cameFrom = BELOW
-			default:
-				Verbosef("Not a circuit. On %s but came from %s at (%d, %d)", grid[y][x], cameFrom, x, y)
-				return false
-			}
-		case AL:
-			switch {
-			case cameFrom == ABOVE:
-				x--
-				cameFrom = RIGHT
-			case cameFrom == LEFT:
-				y--
-				cameFrom = BELOW
-			default:
-				Verbosef("Not a circuit. On %s but came from %s at (%d, %d)", grid[y][x], cameFrom, x, y)
-				return false
-			}
-		}
-	}
-
 	if visited == expectedCount {
-		Verbosef("We have a circuit!")
-		return true
+		Debugf("We have a full circuit!")
+		return true, true
 	}
-	Verbosef("Not a circuit. Only took %d steps, expected %d.", visited, expectedCount)
-	return false
+	// There must be two or more loops in the grid.
+	Debugf("Not a circuit. Only took %d steps, expected %d.", visited, expectedCount)
+	return false, false
 }
 
-func Enhance(grid [][]string) [][]string {
-	rv := make([][]string, len(grid))
-	for y, row := range grid {
-		rv[y] = make([]string, len(row))
-		for x, tile := range row {
-			rv[y][x] = tile
+// followPath will look at the provided spot in the grid and how we got there and return the next point on the path and how we got there.
+// It returns the next point in the path, how we got to that next point (the new cameFrom).
+// If the path cannot be followed then nil, "" is returned
+// The 3rd return value (the bool) tells whether its worthwhile to continue trying to solve this grid.
+// This assumes that cur is a location in grid and will panic if that's not true.
+func followPath(grid [][]string, cur *Point, cameFrom string) (*Point, string, bool) {
+	if cur == nil {
+		return nil, "", false
+	}
+
+	switch grid[cur.Y][cur.X] {
+	case OBST:
+		// The path leads to an obstruction. Not worth checking more.
+		Debugf("Not a circuit. Ran into a %s at (%d, %d)", grid[cur.Y][cur.X], cur.X, cur.Y)
+		return nil, "", false
+	case DAM:
+		// The path leads to a damaged trace. Worth checking more.
+		Debugf("Not a circuit. Ran into a %s at (%d, %d)", grid[cur.Y][cur.X], cur.X, cur.Y)
+		return nil, "", true
+	case VERT:
+		switch {
+		case cameFrom == BELOW:
+			cur.Y--
+			return cur, cameFrom, true
+		case cameFrom == ABOVE:
+			cur.Y++
+			return cur, cameFrom, true
+		}
+	case HOR:
+		switch {
+		case cameFrom == RIGHT:
+			cur.X--
+			return cur, cameFrom, true
+		case cameFrom == LEFT:
+			cur.X++
+			return cur, cameFrom, true
+		}
+	case BR:
+		switch {
+		case cameFrom == BELOW:
+			cur.X++
+			return cur, LEFT, true
+		case cameFrom == RIGHT:
+			cur.Y++
+			return cur, ABOVE, true
+		}
+	case BL:
+		switch {
+		case cameFrom == BELOW:
+			cur.X--
+			return cur, RIGHT, true
+		case cameFrom == LEFT:
+			cur.Y++
+			return cur, ABOVE, true
+		}
+	case AR:
+		switch {
+		case cameFrom == ABOVE:
+			cur.X++
+			return cur, LEFT, true
+		case cameFrom == RIGHT:
+			cur.Y--
+			return cur, BELOW, true
+		}
+	case AL:
+		switch {
+		case cameFrom == ABOVE:
+			cur.X--
+			return cur, RIGHT, true
+		case cameFrom == LEFT:
+			cur.Y--
+			return cur, BELOW, true
 		}
 	}
 
-	isAbove := func(x, y int, tiles ...string) bool {
-		return y > 0 && TileIsOneOf(rv[y-1][x], tiles...)
-	}
-	isBelow := func(x, y int, tiles ...string) bool {
-		return y < len(rv)-1 && TileIsOneOf(rv[y+1][x], tiles...)
-	}
-	isRight := func(x, y int, tiles ...string) bool {
-		return x < len(rv[y])-1 && TileIsOneOf(rv[y][x+1], tiles...)
-	}
-	isLeft := func(x, y int, tiles ...string) bool {
-		return x > 0 && TileIsOneOf(rv[y][x-1], tiles...)
-	}
+	// The path is broken. Not worth checking more.
+	Debugf("Not a circuit. On %s but came from %s at (%d, %d)", grid[cur.Y][cur.X], cameFrom, cur.X, cur.Y)
+	return nil, "", false
+}
+
+// Enhance will return a new grid with as much damage fixed as possible.
+func Enhance(grid [][]string) [][]string {
+	rv := CopyGrid(grid)
 
 	for {
 		fixed := 0
@@ -194,10 +210,10 @@ func Enhance(grid [][]string) [][]string {
 				if tile != DAM {
 					continue
 				}
-				cga := isAbove(x, y, DAM, VERT, BR, BL)
-				cgb := isBelow(x, y, DAM, VERT, AR, AL)
-				cgr := isRight(x, y, DAM, HOR, BL, AL)
-				cgl := isLeft(x, y, DAM, HOR, BR, AR)
+				cga := CanGoAbove(rv, x, y)
+				cgb := CanGoBelow(rv, x, y)
+				cgr := CanGoRight(rv, x, y)
+				cgl := CanGoLeft(rv, x, y)
 				canGos := CountTrue(cga, cgb, cgr, cgl)
 
 				if canGos <= 1 {
@@ -223,15 +239,11 @@ func Enhance(grid [][]string) [][]string {
 					continue
 				}
 
-				sga := isAbove(x, y, VERT, BR, BL)
-				sgb := isBelow(x, y, VERT, AR, AL)
-				sgr := isRight(x, y, HOR, BL, AL)
-				sgl := isLeft(x, y, HOR, BR, AR)
+				sga := ShouldGoAbove(rv, x, y)
+				sgb := ShouldGoBelow(rv, x, y)
+				sgr := ShouldGoRight(rv, x, y)
+				sgl := ShouldGoLeft(rv, x, y)
 				shouldGos := CountTrue(sga, sgb, sgr, sgl)
-
-				if shouldGos <= 1 {
-					continue
-				}
 
 				if shouldGos == 2 {
 					switch {
@@ -261,6 +273,7 @@ func Enhance(grid [][]string) [][]string {
 	return rv
 }
 
+// CountTrue returns the number of provided bools that are true.
 func CountTrue(bools ...bool) int {
 	rv := 0
 	for _, b := range bools {
@@ -271,6 +284,82 @@ func CountTrue(bools ...bool) int {
 	return rv
 }
 
+// CopyGrid returns a deep copy of the provided grid.
+func CopyGrid(grid [][]string) [][]string {
+	if grid == nil {
+		return nil
+	}
+	rv := make([][]string, len(grid))
+	for y, row := range grid {
+		rv[y] = make([]string, len(row))
+		for x, val := range row {
+			rv[y][x] = val
+		}
+	}
+	return rv
+}
+
+// IsAbove returns true if the tile above the provided (x,y) point is one of the provided tiles.
+func IsAbove(grid [][]string, x, y int, tiles ...string) bool {
+	return y > 0 && TileIsOneOf(grid[y-1][x], tiles...)
+}
+
+// IsBelow returns true if the tile below the provided (x,y) point is one of the provided tiles.
+func IsBelow(grid [][]string, x, y int, tiles ...string) bool {
+	return y < len(grid)-1 && TileIsOneOf(grid[y+1][x], tiles...)
+}
+
+// IsRight returns true if the tile to the right of the provided (x,y) point is one of the provided tiles.
+func IsRight(grid [][]string, x, y int, tiles ...string) bool {
+	return x < len(grid[y])-1 && TileIsOneOf(grid[y][x+1], tiles...)
+}
+
+// IsLeft returns true if the tile to the left of the provided (x,y) point is one of the provided tiles.
+func IsLeft(grid [][]string, x, y int, tiles ...string) bool {
+	return x > 0 && TileIsOneOf(grid[y][x-1], tiles...)
+}
+
+// CanGoAbove returns true if the tile at the provided location can be one that goes above.
+func CanGoAbove(grid [][]string, x, y int) bool {
+	return IsAbove(grid, x, y, DAM, VERT, BR, BL)
+}
+
+// CanGoBelow returns true if the tile at the provided location can be one that goes below.
+func CanGoBelow(grid [][]string, x, y int) bool {
+	return IsBelow(grid, x, y, DAM, VERT, AR, AL)
+}
+
+// CanGoRight returns true if the tile at the provided location can be one that goes right.
+func CanGoRight(grid [][]string, x, y int) bool {
+	return IsRight(grid, x, y, DAM, HOR, BL, AL)
+}
+
+// CanGoLeft returns true if the tile at the provided location can be one that goes left.
+func CanGoLeft(grid [][]string, x, y int) bool {
+	return IsLeft(grid, x, y, DAM, HOR, BR, AR)
+}
+
+// ShouldGoAbove returns true if the tile above the provided location has a line connecting to the provided location.
+func ShouldGoAbove(grid [][]string, x, y int) bool {
+	return IsAbove(grid, x, y, VERT, BR, BL)
+}
+
+// ShouldGoBelow returns true if the tile below the provided location has a line connecting to the provided location.
+func ShouldGoBelow(grid [][]string, x, y int) bool {
+	return IsBelow(grid, x, y, VERT, AR, AL)
+}
+
+// ShouldGoRight returns true if the tile to the right of the provided location has a line connecting to the provided location.
+func ShouldGoRight(grid [][]string, x, y int) bool {
+	return IsRight(grid, x, y, HOR, BL, AL)
+}
+
+// ShouldGoLeft returns true if the tile to the left of the provided location has a line connecting to the provided location.
+func ShouldGoLeft(grid [][]string, x, y int) bool {
+	return IsLeft(grid, x, y, HOR, BR, AR)
+}
+
+// TileIsOneOf returns true if tile == at least one of the provided checks.
 func TileIsOneOf(tile string, checks ...string) bool {
 	for _, check := range checks {
 		if tile == check {
@@ -280,6 +369,7 @@ func TileIsOneOf(tile string, checks ...string) bool {
 	return false
 }
 
+// SumPrintTime analyzes the grid and returns the total print time for it.
 func SumPrintTime(grid [][]string) int {
 	rv := 0
 	for y, row := range grid {
@@ -709,6 +799,14 @@ func (p Point) GetY() int {
 // GetXY gets this Point's (X, Y) values.
 func (p Point) GetXY() (int, int) {
 	return p.X, p.Y
+}
+
+// Copy returns a copy of this point.
+func (p *Point) Copy() *Point {
+	if p == nil {
+		return nil
+	}
+	return &Point{X: p.X, Y: p.Y}
 }
 
 // AddPoints returns a new point that is the sum of the provided points.
