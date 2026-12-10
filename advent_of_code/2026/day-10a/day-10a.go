@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -29,26 +30,42 @@ func Solve(params *Params) (string, error) {
 		return "", errors.New("invalid assumption")
 	}
 	Debugf("Found %d Robots and an equal number of shelters.", len(robotGoals))
-	answer := 1
 	for i, rg := range robotGoals {
+		steps := SolveShortest(rg)
 		if verbose {
-			Stdoutf("\nRobot %d of %d:\n%s", i+1, len(robotGoals), rg)
+			Stdoutf("\nRobot %d of %d (%d steps):\n%s", i+1, len(robotGoals), steps, rg)
 		}
-		answer *= len(rg.ShortestPath)
 	}
+	answer := GetAnswer(robotGoals)
 	return fmt.Sprintf("%d", answer), nil
 }
 
-func SolveShortestRobotGoal(rg *RobotGoal) int {
-	pq := make(PriorityQueue, 0, rg.PathCount)
-	pqNodes := make([][]*PQNode, len(rg.Region))
-	for y := range pqNodes {
-		pqNodes[y] = make([]*PQNode, len(rg.Region[y]))
+func GetAnswer(rgs []*RobotGoal) int {
+	maxRegionIndex := 0
+	for _, rg := range rgs {
+		if rg.RegionI > maxRegionIndex {
+			maxRegionIndex = rg.RegionI
+		}
 	}
-	pq = append(pq, NewPQNode(rg.Robot, 0, 0))
-	heap.Init(&pq)
 
-	return 0
+	sums := make([]int, maxRegionIndex+1)
+	for _, rg := range rgs {
+		sums[rg.RegionI] += len(rg.ShortestPath) - 1
+		Debugf("Region %d += %d => %d", rg.RegionI, len(rg.ShortestPath)-1, sums[rg.RegionI])
+	}
+
+	rv := 1
+	for _, sum := range sums {
+		rv *= sum
+	}
+	return rv
+}
+
+func SolveShortest(rg *RobotGoal) int {
+	solver := NewSolver(rg)
+	solver.Wander()
+	rg.ShortestPath = solver.Solution
+	return len(rg.ShortestPath) - 1
 }
 
 type Solver struct {
@@ -57,6 +74,9 @@ type Solver struct {
 	Stop      *Point
 	Nodes     [][]*PQNode
 	Unvisited PriorityQueue
+	Visited   int
+	Last      *PQNode
+	Solution  []*Point
 }
 
 func NewSolver(rg *RobotGoal) *Solver {
@@ -70,27 +90,114 @@ func NewSolver(rg *RobotGoal) *Solver {
 	for y := range rv.Nodes {
 		rv.Nodes[y] = make([]*PQNode, len(rg.Region[y]))
 	}
+	start := NewPQNode(rv.Start, 0, 0)
+	rv.Unvisited = append(rv.Unvisited, start)
 	heap.Init(&rv.Unvisited)
 	return rv
 }
 
-func (s *Solver) IsDone() bool {
-	return len(s.Unvisited) == 0
+func (s *Solver) String() string {
+	if s == nil {
+		return "<nil:*Solver>"
+	}
+	return fmt.Sprintf("Unvisited: %d, Visited: %d, Solution: %s", len(s.Unvisited), s.Visited, PathString(s.Solution))
+}
+
+func (s *Solver) Wander() {
+	defer FuncEnding(FuncStarting())
+	i := 0
+	for !s.IsDone() {
+		i++
+		s.CalculateNext()
+		if verbose && i%1_000_000 == 0 {
+			Stderrf("After %d million steps, solver: %s", i, s)
+		}
+	}
+	Verbosef("Solver finished after %d moves.", i)
 }
 
 func (s *Solver) CalculateNext() {
 	defer FuncEnding(FuncStarting())
-	// TODO: Finish this and add Wander.
-	// Using this as a reference: ../../2023/day-21a/day-21a.go
+	cur := heap.Pop(&s.Unvisited).(*PQNode)
+	cur.Visited = true
+	s.Last = cur
+	Debugf("Analyzing %s", cur)
+
+	nextPoints := s.GetNextMoves(cur)
+	for _, nextPoint := range nextPoints {
+		existing := s.Nodes[nextPoint.Y][nextPoint.X]
+		if existing != nil {
+			if existing.Visited {
+				continue
+			}
+			if existing.MinCost > cur.MinCost+1 {
+				existing.MinCost = cur.MinCost + 1
+				existing.From = cur
+			}
+			continue
+		}
+
+		node := NewPQNode(nextPoint, cur.MinCost+1, len(s.Unvisited))
+		node.From = cur
+		s.Nodes[nextPoint.Y][nextPoint.X] = node
+		heap.Push(&s.Unvisited, node)
+
+		if EqualPoints(nextPoint, s.Stop) {
+			path := make([]*Point, 0, cur.MinCost+1)
+			path = append(path, nextPoint)
+			pqn := cur
+			for pqn != nil {
+				path = append(path, pqn.Loc)
+				pqn = pqn.From
+			}
+			slices.Reverse(path)
+			s.Solution = path
+		}
+	}
+}
+
+func (s *Solver) IsDone() bool {
+	return len(s.Unvisited) == 0 || len(s.Solution) != 0
+}
+
+var (
+	DUp    = NewPoint(0, -1)
+	DRight = NewPoint(1, 0)
+	DDown  = NewPoint(0, 1)
+	DLeft  = NewPoint(-1, 0)
+
+	DAllDirs = []*Point{DUp, DRight, DDown, DLeft}
+)
+
+func (s *Solver) GetNextMoves(from *PQNode) []*Point {
+	var rv []*Point
+	for _, d := range DAllDirs {
+		p := AddPoints(from.Loc, d)
+		if !CanGo(s.Region, p) {
+			continue
+		}
+		rv = append(rv, p)
+	}
+	return rv
+}
+
+func EqualPoints(p1, p2 *Point) bool {
+	if p1 == p2 {
+		return true
+	}
+	if p1 == nil || p2 == nil {
+		return false
+	}
+	return p1.X == p2.X && p1.Y == p2.Y
 }
 
 // PQNode is a node for use in a priority queue.
 type PQNode struct {
-	Loc      *Point
-	MinCost  int
-	Index    int
-	Visited  bool
-	CameFrom *Point
+	Loc     *Point
+	MinCost int
+	Index   int
+	Visited bool
+	From    *PQNode
 }
 
 func NewPQNode(loc *Point, minCost, index int) *PQNode {
@@ -99,6 +206,13 @@ func NewPQNode(loc *Point, minCost, index int) *PQNode {
 		MinCost: minCost,
 		Index:   index,
 	}
+}
+
+func (n *PQNode) String() string {
+	if n == nil {
+		return "<nil:*PQNode>"
+	}
+	return fmt.Sprintf("%s = %d", n.Loc, n.MinCost)
 }
 
 // PriorityQueue implements heap.Interface and holds PQNodes.
@@ -152,6 +266,10 @@ func (pq *PriorityQueue) Pop() interface{} {
 func (pq *PriorityQueue) Update(node *PQNode, minCost int) {
 	node.MinCost = minCost
 	heap.Fix(pq, node.Index)
+}
+
+func (pq PriorityQueue) String() string {
+	return StringNumberJoin(pq, 0, "\n")
 }
 
 func CreateRobotGoals(regions [][][]string) []*RobotGoal {
@@ -235,7 +353,7 @@ func CreateRobotGoals(regions [][][]string) []*RobotGoal {
 
 	// Now we parse the RobotGoals!
 	rv := make([]*RobotGoal, 0, robotCount)
-	for _, region := range regions {
+	for r, region := range regions {
 		y := 1
 		var robot *Point
 		for x := 1; x < len(region[y])-1; x++ {
@@ -247,8 +365,8 @@ func CreateRobotGoals(regions [][][]string) []*RobotGoal {
 			if region[y][x] == SHELTER {
 				Debugf("Found shelter at (%d, %d).", x, y)
 				shelter := NewPoint(x, y)
-				rv = append(rv, NewRobotGoal(robot, shelter, region))
-				Debugf("\nRobotShelter %d of %d:\n%s", len(rv), cap(rv), rv[len(rv)-1])
+				rv = append(rv, NewRobotGoal(robot, shelter, region, r))
+				// Debugf("\nRobotShelter %d of %d:\n%s", len(rv), cap(rv), rv[len(rv)-1])
 				robot = nil
 				y = 1
 			}
@@ -264,13 +382,15 @@ type RobotGoal struct {
 	Region       [][]string
 	ShortestPath []*Point
 	PathCount    int
+	RegionI      int
 }
 
-func NewRobotGoal(robot, shelter *Point, region [][]string) *RobotGoal {
+func NewRobotGoal(robot, shelter *Point, region [][]string, regionI int) *RobotGoal {
 	rv := &RobotGoal{
 		Robot:   NewPoint(1, 1),
 		Shelter: NewPoint(shelter.X-(robot.X-1), shelter.Y),
 		Region:  GetSubRegion(robot.X-1, shelter.X+1, region),
+		RegionI: regionI,
 	}
 	for _, row := range rv.Region {
 		for _, tile := range row {
@@ -304,36 +424,28 @@ func GetSubRegion(left, right int, region [][]string) [][]string {
 	return rv
 }
 
-func CanGoUp(grid [][]string, cur *Point) bool {
-	if cur == nil {
+func CanGo(grid [][]string, cur *Point) bool {
+	if cur == nil || !IsInGrid(grid, cur.X, cur.Y) {
 		return false
 	}
-	x, y := cur.X, cur.Y-1
-	return IsInGrid(grid, x, y) && (grid[y][x] == PATH || grid[y][x] == SHELTER || grid[y][x] == ROBOT)
+	v := grid[cur.Y][cur.X]
+	return v == PATH || v == SHELTER || v == ROBOT
+}
+
+func CanGoUp(grid [][]string, cur *Point) bool {
+	return CanGo(grid, AddPoints(cur, DUp))
 }
 
 func CanGoDown(grid [][]string, cur *Point) bool {
-	if cur == nil {
-		return false
-	}
-	x, y := cur.X, cur.Y+1
-	return IsInGrid(grid, x, y) && (grid[y][x] == PATH || grid[y][x] == SHELTER || grid[y][x] == ROBOT)
+	return CanGo(grid, AddPoints(cur, DDown))
 }
 
 func CanGoLeft(grid [][]string, cur *Point) bool {
-	if cur == nil {
-		return false
-	}
-	x, y := cur.X-1, cur.Y
-	return IsInGrid(grid, x, y) && (grid[y][x] == PATH || grid[y][x] == SHELTER || grid[y][x] == ROBOT)
+	return CanGo(grid, AddPoints(cur, DLeft))
 }
 
 func CanGoRight(grid [][]string, cur *Point) bool {
-	if cur == nil {
-		return false
-	}
-	x, y := cur.X+1, cur.Y
-	return IsInGrid(grid, x, y) && (grid[y][x] == PATH || grid[y][x] == SHELTER)
+	return CanGo(grid, AddPoints(cur, DRight))
 }
 
 func IsInGrid(grid [][]string, x, y int) bool {
@@ -745,8 +857,10 @@ func (p Point) GetXY() (int, int) {
 func AddPoints(points ...*Point) *Point {
 	rv := NewPoint(0, 0)
 	for _, p := range points {
-		rv.X += p.X
-		rv.Y += p.Y
+		if p != nil {
+			rv.X += p.X
+			rv.Y += p.Y
+		}
 	}
 	return rv
 }
