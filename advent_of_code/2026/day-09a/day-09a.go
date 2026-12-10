@@ -36,9 +36,7 @@ func Enhance(grid [][]string) [][]string {
 	rv := make([][]string, len(grid))
 	for y, row := range grid {
 		rv[y] = make([]string, len(row))
-		for x, tile := range row {
-			rv[y][x] = tile
-		}
+		copy(rv[y], row)
 	}
 
 	isAbove := func(x, y int, tiles ...string) bool {
