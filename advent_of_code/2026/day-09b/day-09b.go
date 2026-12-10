@@ -42,6 +42,23 @@ func Solve(params *Params) (string, error) {
 		Stdoutf("There are %d damaged tiles (and %d good ones) ... (for a total of %d).", len(unknown), good, len(unknown)+good)
 	}
 
+	grid = EnhanceMore(grid)
+	if verbose {
+		var unknown []*Point
+		good := 0
+		for y, row := range grid {
+			for x, tile := range row {
+				if tile == DAM {
+					unknown = append(unknown, NewPoint(x, y))
+				} else {
+					good++
+				}
+			}
+		}
+		Stdoutf("Solved Mainboard:\n%s", CreateIndexedGridString(grid, unknown, nil))
+		Stdoutf("There are %d damaged tiles (and %d good ones) ... (for a total of %d).", len(unknown), good, len(unknown)+good)
+	}
+
 	if ok, _ := CheckCircuit(NewPoint(0, 0), grid); ok {
 		Stdoutf("We have a full circuit!")
 	} else {
@@ -56,7 +73,46 @@ func Solve(params *Params) (string, error) {
 func SolveMainboard(origGrid [][]string) [][]string {
 	grid := Enhance(origGrid)
 	// TODO: Finish this.
+	if len(grid) == 0 {
+		_ = followToDamage(grid, nil, "")
+	}
 	return grid
+}
+
+func EnhanceMore(grid [][]string) [][]string {
+	rv := CopyGrid(grid)
+
+	for {
+		fixed := 0
+		for y, row := range rv {
+			for x, tile := range row {
+				if tile != DAM {
+					continue
+				}
+
+				ta := NewTileAnalyzer(grid, x, y)
+				ez := ta.TrySolve()
+				if len(ez) > 0 {
+					// Yay!
+					rv[y][x] = ez
+					fixed++
+					continue
+				}
+
+				hard := ta.TrySolveHarder(grid)
+				if len(hard) > 0 {
+					// WooHooo!
+					rv[y][x] = hard
+					fixed++
+				}
+			}
+		}
+		if fixed == 0 {
+			break
+		}
+	}
+
+	return rv
 }
 
 type GridGuess struct {
@@ -204,56 +260,56 @@ func followPath(grid [][]string, cur *Point, cameFrom string) (*Point, string, b
 		Debugf("Not a circuit. Ran into a %s at (%d, %d)", grid[cur.Y][cur.X], cur.X, cur.Y)
 		return nil, "", true
 	case VERT:
-		switch {
-		case cameFrom == BELOW:
+		switch cameFrom {
+		case BELOW:
 			cur.Y--
 			return cur, cameFrom, true
-		case cameFrom == ABOVE:
+		case ABOVE:
 			cur.Y++
 			return cur, cameFrom, true
 		}
 	case HOR:
-		switch {
-		case cameFrom == RIGHT:
+		switch cameFrom {
+		case RIGHT:
 			cur.X--
 			return cur, cameFrom, true
-		case cameFrom == LEFT:
+		case LEFT:
 			cur.X++
 			return cur, cameFrom, true
 		}
 	case BR:
-		switch {
-		case cameFrom == BELOW:
+		switch cameFrom {
+		case BELOW:
 			cur.X++
 			return cur, LEFT, true
-		case cameFrom == RIGHT:
+		case RIGHT:
 			cur.Y++
 			return cur, ABOVE, true
 		}
 	case BL:
-		switch {
-		case cameFrom == BELOW:
+		switch cameFrom {
+		case BELOW:
 			cur.X--
 			return cur, RIGHT, true
-		case cameFrom == LEFT:
+		case LEFT:
 			cur.Y++
 			return cur, ABOVE, true
 		}
 	case AR:
-		switch {
-		case cameFrom == ABOVE:
+		switch cameFrom {
+		case ABOVE:
 			cur.X++
 			return cur, LEFT, true
-		case cameFrom == RIGHT:
+		case RIGHT:
 			cur.Y--
 			return cur, BELOW, true
 		}
 	case AL:
-		switch {
-		case cameFrom == ABOVE:
+		switch cameFrom {
+		case ABOVE:
 			cur.X--
 			return cur, RIGHT, true
-		case cameFrom == LEFT:
+		case LEFT:
 			cur.Y--
 			return cur, BELOW, true
 		}
@@ -380,9 +436,7 @@ func CopyGrid(grid [][]string) [][]string {
 	rv := make([][]string, len(grid))
 	for y, row := range grid {
 		rv[y] = make([]string, len(row))
-		for x, val := range row {
-			rv[y][x] = val
-		}
+		copy(rv[y], row)
 	}
 	return rv
 }
@@ -427,6 +481,15 @@ func CanGoLeft(grid [][]string, x, y int) bool {
 	return IsLeft(grid, x, y, DAM, HOR, BR, AR)
 }
 
+// GetCanGos returns whether you can go (above, right, below, left) in that order.
+func GetCanGos(grid [][]string, x, y int) (bool, bool, bool, bool) {
+	cga := CanGoAbove(grid, x, y)
+	cgr := CanGoRight(grid, x, y)
+	cgb := CanGoBelow(grid, x, y)
+	cgl := CanGoLeft(grid, x, y)
+	return cga, cgr, cgb, cgl
+}
+
 // ShouldGoAbove returns true if the tile above the provided location has a line connecting to the provided location.
 func ShouldGoAbove(grid [][]string, x, y int) bool {
 	return IsAbove(grid, x, y, VERT, BR, BL)
@@ -445,6 +508,269 @@ func ShouldGoRight(grid [][]string, x, y int) bool {
 // ShouldGoLeft returns true if the tile to the left of the provided location has a line connecting to the provided location.
 func ShouldGoLeft(grid [][]string, x, y int) bool {
 	return IsLeft(grid, x, y, HOR, BR, AR)
+}
+
+// GetShouldGos returns whether you can go (above, right, below, left) in that order.
+func GetShouldGos(grid [][]string, x, y int) (bool, bool, bool, bool) {
+	cga := ShouldGoAbove(grid, x, y)
+	cgr := ShouldGoRight(grid, x, y)
+	cgb := ShouldGoBelow(grid, x, y)
+	cgl := ShouldGoLeft(grid, x, y)
+	return cga, cgr, cgb, cgl
+}
+
+type TileAnalyzer struct {
+	Center *Point
+	Tile   string
+
+	Above string
+	Below string
+	Right string
+	Left  string
+
+	AboveP *Point
+	BelowP *Point
+	RightP *Point
+	LeftP  *Point
+
+	CanGoAbove bool
+	CanGoBelow bool
+	CanGoRight bool
+	CanGoLeft  bool
+	CanGoCount int
+
+	ShouldGoAbove bool
+	ShouldGoBelow bool
+	ShouldGoRight bool
+	ShouldGoLeft  bool
+	ShouldGoCount int
+}
+
+func NewTileAnalyzer(grid [][]string, x, y int) *TileAnalyzer {
+	if y < 0 || y >= len(grid) || len(grid) == 0 || x < 0 || x >= len(grid[0]) {
+		return nil
+	}
+
+	rv := &TileAnalyzer{
+		Center: NewPoint(x, y),
+		Tile:   grid[y][x],
+	}
+	if y > 0 {
+		rv.Above = grid[y-1][x]
+		rv.AboveP = NewPoint(x, y-1)
+	}
+	if y < len(grid)-1 {
+		rv.Below = grid[y+1][x]
+		rv.BelowP = NewPoint(x, y+1)
+	}
+	if x > 0 {
+		rv.Left = grid[y][x-1]
+		rv.LeftP = NewPoint(x-1, y)
+	}
+	if x < len(grid[y])-1 {
+		rv.Right = grid[y][x+1]
+		rv.RightP = NewPoint(x+1, y)
+	}
+
+	rv.ShouldGoAbove = TileIsOneOf(rv.Above, VERT, BR, BL)
+	rv.ShouldGoBelow = TileIsOneOf(rv.Below, VERT, AR, AL)
+	rv.ShouldGoRight = TileIsOneOf(rv.Right, HOR, BL, AL)
+	rv.ShouldGoLeft = TileIsOneOf(rv.Left, HOR, BR, AR)
+	rv.ShouldGoCount = CountTrue(rv.ShouldGoAbove, rv.ShouldGoBelow, rv.ShouldGoRight, rv.ShouldGoLeft)
+
+	rv.CanGoAbove = rv.ShouldGoAbove || rv.Above == DAM
+	rv.CanGoBelow = rv.ShouldGoBelow || rv.Below == DAM
+	rv.CanGoRight = rv.ShouldGoRight || rv.Right == DAM
+	rv.CanGoLeft = rv.ShouldGoLeft || rv.Left == DAM
+	rv.CanGoCount = CountTrue(rv.CanGoAbove, rv.CanGoBelow, rv.CanGoRight, rv.CanGoLeft)
+
+	return rv
+}
+
+func (t *TileAnalyzer) TrySolve() string {
+	if t.CanGoCount == 2 {
+		switch {
+		case t.CanGoAbove && t.CanGoBelow:
+			return VERT
+		case t.CanGoAbove && t.CanGoRight:
+			return AR
+		case t.CanGoAbove && t.CanGoLeft:
+			return AL
+		case t.CanGoBelow && t.CanGoRight:
+			return BR
+		case t.CanGoBelow && t.CanGoLeft:
+			return BL
+		case t.CanGoRight && t.CanGoLeft:
+			return HOR
+		}
+	}
+
+	if t.ShouldGoCount == 2 {
+		switch {
+		case t.ShouldGoAbove && t.ShouldGoBelow:
+			return VERT
+		case t.ShouldGoAbove && t.ShouldGoRight:
+			return AR
+		case t.ShouldGoAbove && t.ShouldGoLeft:
+			return AL
+		case t.ShouldGoBelow && t.ShouldGoRight:
+			return BR
+		case t.ShouldGoBelow && t.ShouldGoLeft:
+			return BL
+		case t.ShouldGoRight && t.ShouldGoLeft:
+			return HOR
+		}
+	}
+
+	return ""
+}
+
+func (t *TileAnalyzer) TrySolveHarder(grid [][]string) string {
+	if t.CanGoCount != 3 || t.ShouldGoCount != 1 {
+		return ""
+	}
+
+	var start *Point
+	var cameFrom string
+
+	switch {
+	case t.ShouldGoAbove:
+		start = t.AboveP
+		cameFrom = BELOW
+	case t.ShouldGoBelow:
+		start = t.BelowP
+		cameFrom = ABOVE
+	case t.ShouldGoRight:
+		start = t.RightP
+		cameFrom = LEFT
+	case t.ShouldGoLeft:
+		start = t.LeftP
+		cameFrom = RIGHT
+	}
+
+	if start == nil {
+		return ""
+	}
+
+	nextDam := followToDamage(grid, start, cameFrom)
+	if nextDam == nil {
+		return ""
+	}
+
+	switch {
+	case t.ShouldGoAbove:
+		switch {
+		// No case for EqualPoints(nextDam, t.AboveP) because we started tracing at above.
+		case EqualPoints(nextDam, t.BelowP):
+			// Above is known and we can't go below.
+			if t.CanGoRight {
+				return AR
+			} else if t.CanGoLeft {
+				return AL
+			}
+		case EqualPoints(nextDam, t.RightP):
+			// Above is known and we can't go right.
+			if t.CanGoLeft {
+				return AL
+			} else if t.CanGoBelow {
+				return VERT
+			}
+		case EqualPoints(nextDam, t.LeftP):
+			// Above is known and we can't go left.
+			if t.CanGoRight {
+				return AR
+			} else if t.CanGoBelow {
+				return VERT
+			}
+		}
+	case t.ShouldGoBelow:
+		switch {
+		case EqualPoints(nextDam, t.AboveP):
+			// Below is known and we can't go above.
+			if t.CanGoLeft {
+				return BL
+			} else if t.CanGoRight {
+				return BR
+			}
+		// No case for EqualPoints(nextDam, t.BelowP) because we started tracing at below.
+		case EqualPoints(nextDam, t.RightP):
+			// Below is known and we can't go right.
+			if t.CanGoLeft {
+				return BL
+			} else if t.CanGoAbove {
+				return VERT
+			}
+		case EqualPoints(nextDam, t.LeftP):
+			// Below is known and we can't go left.
+			if t.CanGoRight {
+				return BR
+			} else if t.CanGoAbove {
+				return VERT
+			}
+		}
+	case t.ShouldGoRight:
+		switch {
+		case EqualPoints(nextDam, t.AboveP):
+			// Right is known and we can't go above.
+			if t.CanGoBelow {
+				return BR
+			} else if t.CanGoLeft {
+				return HOR
+			}
+		case EqualPoints(nextDam, t.BelowP):
+			// Right is known and we can't go below.
+			if t.CanGoAbove {
+				return AR
+			} else if t.CanGoLeft {
+				return HOR
+			}
+		// No case for EqualPoints(nextDam, t.RightP) because we started tracing at right.
+		case EqualPoints(nextDam, t.LeftP):
+			// Right is known and we can't go left.
+			if t.CanGoAbove {
+				return AR
+			} else if t.CanGoBelow {
+				return BR
+			}
+		}
+	case t.ShouldGoLeft:
+		switch {
+		case EqualPoints(nextDam, t.AboveP):
+			// Left is known and we can't go above.
+			if t.CanGoRight {
+				return HOR
+			} else if t.CanGoBelow {
+				return BL
+			}
+		case EqualPoints(nextDam, t.BelowP):
+			// Left is known and we can't go below.
+			if t.CanGoRight {
+				return HOR
+			} else if t.CanGoAbove {
+				return AL
+			}
+		case EqualPoints(nextDam, t.RightP):
+			// Left is known and we can't go right.
+			if t.CanGoAbove {
+				return AL
+			} else if t.CanGoBelow {
+				return BL
+			}
+			// No case for EqualPoints(nextDam, t.LeftP) because we started tracing at left.
+		}
+	}
+
+	return ""
+}
+
+func EqualPoints(p1, p2 *Point) bool {
+	if p1 == p2 {
+		return true
+	}
+	if p1 == nil || p2 == nil {
+		return false
+	}
+	return p1.X == p2.X && p1.Y == p2.Y
 }
 
 // TileIsOneOf returns true if tile == at least one of the provided checks.
