@@ -80,6 +80,7 @@ func SolveMainboard(origGrid [][]string) [][]string {
 }
 
 func EnhanceMore(grid [][]string) [][]string {
+	defer FuncEnding(FuncStarting())
 	rv := CopyGrid(grid)
 
 	for {
@@ -90,26 +91,29 @@ func EnhanceMore(grid [][]string) [][]string {
 					continue
 				}
 
-				ta := NewTileAnalyzer(grid, x, y)
+				ta := NewTileAnalyzer(rv, x, y)
 				ez := ta.TrySolve()
 				if len(ez) > 0 {
 					// Yay!
 					rv[y][x] = ez
 					fixed++
+					Debugf("Solved for (%d, %d) = %s the easy way.", x, y, ez)
 					continue
 				}
 
-				hard := ta.TrySolveHarder(grid)
+				hard := ta.TrySolveHarder(rv)
 				if len(hard) > 0 {
 					// WooHooo!
 					rv[y][x] = hard
 					fixed++
+					Debugf("Solved for (%d, %d) = %s the hard way.", x, y, hard)
 				}
 			}
 		}
 		if fixed == 0 {
 			break
 		}
+
 	}
 
 	return rv
@@ -200,7 +204,7 @@ func CheckCircuit(start *Point, grid [][]string) (bool, bool) {
 
 	var keepGoing bool
 	for (cur.X != start.X || cur.Y != start.Y) || visited == 0 {
-		Debugf("At (%3d, %3d) = %q, came from %s.", cur.X, cur.Y, grid[cur.Y][cur.X], cameFrom)
+		// Debugf("At (%3d, %3d) = %q, came from %s.", cur.X, cur.Y, grid[cur.Y][cur.X], cameFrom)
 		if cur.Y < 0 || cur.Y >= len(grid) || cur.X < 0 || cur.X >= len(grid[0]) {
 			// Tha path leads out of the grid. Not worth checking more.
 			Verbosef("Not a circuit. Ran out of bounds at (%d, %d)", cur.X, cur.Y)
@@ -212,7 +216,7 @@ func CheckCircuit(start *Point, grid [][]string) (bool, bool) {
 			return false, keepGoing
 		}
 	}
-	Debugf("At (%3d, %3d) = %q, came from %s.", cur.X, cur.Y, grid[cur.Y][cur.X], cameFrom)
+	// Debugf("At (%3d, %3d) = %q, came from %s.", cur.X, cur.Y, grid[cur.Y][cur.X], cameFrom)
 
 	// At this point, we know that there's at least one loop in the grid. We just now
 	// need to make sure it covers the whole grid (except for obstructions).
@@ -247,6 +251,7 @@ func CheckCircuit(start *Point, grid [][]string) (bool, bool) {
 // This assumes that cur is a location in grid and will panic if that's not true.
 func followPath(grid [][]string, cur *Point, cameFrom string) (*Point, string, bool) {
 	if cur == nil {
+		Debugf("Cannot follow path when start is nil.")
 		return nil, "", false
 	}
 
@@ -340,11 +345,12 @@ func followToDamage(grid [][]string, start *Point, cameFrom string) *Point {
 
 // IsIn returns true if the point p is inside the provided grid.
 func IsIn(grid [][]string, p *Point) bool {
-	return p.Y >= 0 && p.Y < len(grid) && p.X >= 0 && p.X < len(grid[0])
+	return len(grid) > 0 && p.Y >= 0 && p.Y < len(grid) && p.X >= 0 && p.X < len(grid[0])
 }
 
 // Enhance will return a new grid with as much damage fixed as possible.
 func Enhance(grid [][]string) [][]string {
+	defer FuncEnding(FuncStarting())
 	rv := CopyGrid(grid)
 
 	for {
@@ -379,6 +385,7 @@ func Enhance(grid [][]string) [][]string {
 					case cgr && cgl:
 						rv[y][x] = HOR
 					}
+					Debugf("Solved for (%d, %d) = %s", x, y, rv[y][x])
 					fixed++
 					continue
 				}
@@ -404,6 +411,7 @@ func Enhance(grid [][]string) [][]string {
 					case sgr && sgl:
 						rv[y][x] = HOR
 					}
+					Debugf("Solved for (%d, %d) = %s", x, y, rv[y][x])
 					fixed++
 					continue
 				}
@@ -544,6 +552,25 @@ type TileAnalyzer struct {
 	ShouldGoRight bool
 	ShouldGoLeft  bool
 	ShouldGoCount int
+}
+
+func (t *TileAnalyzer) String() string {
+	yn := func(v bool) string {
+		if v {
+			return "Y"
+		}
+		return "n"
+	}
+	lines := []string{
+		fmt.Sprintf("Tile Analyzer for %s:", t.Center),
+		fmt.Sprintf("tiles    can %d  should %d", t.CanGoCount, t.ShouldGoCount),
+		fmt.Sprintf("  %1s       %s       %s               %9s", t.Above, yn(t.CanGoAbove), yn(t.ShouldGoAbove), t.AboveP),
+		fmt.Sprintf("%1s %1s %1s   %s   %s   %s   %s   %9s %9s %9s", t.Left, t.Tile, t.Right,
+			yn(t.CanGoLeft), yn(t.CanGoRight), yn(t.ShouldGoLeft), yn(t.ShouldGoRight),
+			t.LeftP, t.Center, t.RightP),
+		fmt.Sprintf("  %1s       %s       %s               %9s", t.Below, yn(t.CanGoBelow), yn(t.ShouldGoBelow), t.BelowP),
+	}
+	return strings.Join(lines, "\n")
 }
 
 func NewTileAnalyzer(grid [][]string, x, y int) *TileAnalyzer {
