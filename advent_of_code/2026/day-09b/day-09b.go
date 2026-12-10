@@ -3,9 +3,11 @@ package main
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -23,11 +25,11 @@ func Solve(params *Params) (string, error) {
 		return "", err
 	}
 	Debugf("Parsed Input:\n%s", input)
-	enhancedGrid := Enhance(input.Mainboard)
+	grid := SolveMainboard(input.Mainboard)
 	if verbose {
 		var unknown []*Point
 		good := 0
-		for y, row := range enhancedGrid {
+		for y, row := range grid {
 			for x, tile := range row {
 				if tile == DAM {
 					unknown = append(unknown, NewPoint(x, y))
@@ -36,26 +38,89 @@ func Solve(params *Params) (string, error) {
 				}
 			}
 		}
-		Stdoutf("Enhanced Mainboard:\n%s", CreateIndexedGridString(enhancedGrid, unknown, nil))
+		Stdoutf("Solved Mainboard:\n%s", CreateIndexedGridString(grid, unknown, nil))
 		Stdoutf("There are %d damaged tiles (and %d good ones) ... (for a total of %d).", len(unknown), good, len(unknown)+good)
 	}
 
-	if ok, _ := CheckCircuit(NewPoint(0, 0), enhancedGrid); ok {
+	if ok, _ := CheckCircuit(NewPoint(0, 0), grid); ok {
 		Stdoutf("We have a full circuit!")
 	} else {
 		Stdoutf("The circuit is not complete.")
 	}
 
-	answer := SumPrintTime(enhancedGrid)
+	answer := SumPrintTime(grid)
 	_ = CalcTimeToPrint(AL, 25, 2)
 	return fmt.Sprintf("%d", answer), nil
 }
 
+func SolveMainboard(origGrid [][]string) [][]string {
+	grid := Enhance(origGrid)
+	// TODO: Finish this.
+	return grid
+}
+
+type GridGuess struct {
+	OrigGrid          [][]string
+	Loc               *Point
+	Guess             string
+	AllOptions        []string
+	OptionsLeft       []string
+	OrigFailedGuesses map[string]bool
+}
+
+func NewGridGuess(grid [][]string, loc *Point, options []string) *GridGuess {
+	return &GridGuess{
+		OrigGrid:    CopyGrid(grid),
+		Loc:         loc.Copy(),
+		AllOptions:  slices.Clone(options),
+		OptionsLeft: slices.Clone(options),
+	}
+}
+
+func (g *GridGuess) WithOrigFailedGueses(fg map[string]bool) *GridGuess {
+	g.OrigFailedGuesses = make(map[string]bool)
+	maps.Copy(g.OrigFailedGuesses, fg)
+	return g
+}
+
+func (g *GridGuess) GetNextOption() (string, bool) {
+	if g == nil || len(g.OptionsLeft) == 0 {
+		return "", false
+	}
+	rv := g.OptionsLeft[0]
+	g.OptionsLeft = g.OptionsLeft[1:]
+	g.Guess = rv
+	return rv, true
+}
+
+func (g *GridGuess) String() string {
+	return fmt.Sprintf("Guess: %s = %q with %d options left: %q", g.Loc, g.Guess, len(g.OptionsLeft), g.OptionsLeft)
+}
+
+func GetCameFroms(tile string) (string, string) {
+	switch tile {
+	case VERT:
+		return ABOVE, BELOW
+	case HOR:
+		return LEFT, RIGHT
+	case BR:
+		return BELOW, RIGHT
+	case BL:
+		return BELOW, LEFT
+	case AR:
+		return ABOVE, RIGHT
+	case AL:
+		return ABOVE, LEFT
+	}
+	return UNKNOWN, UNKNOWN
+}
+
 const (
-	ABOVE = "ABOVE"
-	BELOW = "BELOW"
-	LEFT  = "LEFT"
-	RIGHT = "RIGHT"
+	ABOVE   = "ABOVE"
+	BELOW   = "BELOW"
+	LEFT    = "LEFT"
+	RIGHT   = "RIGHT"
+	UNKNOWN = "?"
 )
 
 // CheckCircuit will start at the provided point and check if the provided grid is a single circuit.
@@ -197,6 +262,29 @@ func followPath(grid [][]string, cur *Point, cameFrom string) (*Point, string, b
 	// The path is broken. Not worth checking more.
 	Debugf("Not a circuit. On %s but came from %s at (%d, %d)", grid[cur.Y][cur.X], cameFrom, cur.X, cur.Y)
 	return nil, "", false
+}
+
+// followToDamage follows the path starting at the provided point and going until it can't anymore.
+// If it ends at a damaged trace, the location of that damaged trace is returned.
+// If it ends any other way (or loops), nil is returned.
+func followToDamage(grid [][]string, start *Point, cameFrom string) *Point {
+	cur := start.Copy()
+	var keepGoing bool
+	for grid[cur.Y][cur.X] != DAM {
+		cur, cameFrom, keepGoing = followPath(grid, cur, cameFrom)
+		if cur == nil || !keepGoing || !IsIn(grid, cur) {
+			return nil
+		}
+		if cur.X == start.X && cur.Y == start.Y {
+			return nil
+		}
+	}
+	return cur
+}
+
+// IsIn returns true if the point p is inside the provided grid.
+func IsIn(grid [][]string, p *Point) bool {
+	return p.Y >= 0 && p.Y < len(grid) && p.X >= 0 && p.X < len(grid[0])
 }
 
 // Enhance will return a new grid with as much damage fixed as possible.
