@@ -37,8 +37,8 @@ func Solve(params *Params) (string, error) {
 		answer *= steps[r]
 	}
 	if verbose {
-		for r, region := range regions {
-			Stderrf("Region %d (of %d) takes %d commands: %q", r+1, len(regions), steps[r], region.Commands)
+		for r := range regions {
+			Stderrf("Region %d (of %d) takes %d commands.", r+1, len(regions), steps[r])
 		}
 	}
 	return fmt.Sprintf("%d", answer), nil
@@ -47,8 +47,8 @@ func Solve(params *Params) (string, error) {
 func SolveShortest(r *Region) int {
 	solver := NewSolver(r)
 	solver.Wander()
-	r.Commands = solver.Solution
-	return len(solver.Solution)
+	r.Solution = solver.Solution
+	return solver.Solution
 }
 
 type Solver struct {
@@ -59,7 +59,7 @@ type Solver struct {
 	Unvisited PriorityQueue
 	Visited   int
 	Last      *PQNode
-	Solution  string
+	Solution  int
 }
 
 func NewSolver(r *Region) *Solver {
@@ -70,7 +70,7 @@ func NewSolver(r *Region) *Solver {
 		Nodes:     make(map[string]*PQNode),
 		Unvisited: make(PriorityQueue, 0, 100),
 	}
-	start := NewPQNode(rv.Starts, rv.Starts, rv.Stops, "", nil)
+	start := NewPQNode(rv.Starts, rv.Starts, rv.Stops, 0)
 	rv.Unvisited.Push(start)
 	heap.Init(&rv.Unvisited)
 	return rv
@@ -80,7 +80,7 @@ func (s *Solver) String() string {
 	if s == nil {
 		return "<nil:*Solver>"
 	}
-	return fmt.Sprintf("Unvisited: %d, Visited: %d, Solution: %s", len(s.Unvisited), s.Visited, s.Solution)
+	return fmt.Sprintf("Unvisited: %d, Visited: %d, Solution: %d", len(s.Unvisited), s.Visited, s.Solution)
 }
 
 func (s *Solver) Wander() {
@@ -90,7 +90,7 @@ func (s *Solver) Wander() {
 		i++
 		s.CalculateNext()
 		if verbose && i%1_000_000 == 0 {
-			Stderrf("After %d million steps, solver: %s", i, s)
+			Stderrf("After %d million steps, solver: %s", i/1_000_000, s)
 		}
 	}
 	Verbosef("Solver finished after %d moves.", i)
@@ -104,8 +104,8 @@ func (s *Solver) CalculateNext() {
 	s.Visited++
 	Debugf("Analyzing %s", cur)
 
-	robotSets, dirs := s.GetNextMoves(cur)
-	for n, nextRobots := range robotSets {
+	robotSets, _ := s.GetNextMoves(cur)
+	for _, nextRobots := range robotSets {
 		k := PathString(nextRobots)
 		existing := s.Nodes[k]
 		if existing != nil {
@@ -114,25 +114,23 @@ func (s *Solver) CalculateNext() {
 			}
 			if existing.MinCost > cur.MinCost+1 {
 				existing.MinCost = cur.MinCost + 1
-				existing.From = cur
-				existing.Commands = cur.Commands + dirs[n]
 			}
 			continue
 		}
 
-		node := NewPQNode(s.Starts, nextRobots, s.Stops, cur.Commands+dirs[n], cur)
+		node := NewPQNode(s.Starts, nextRobots, s.Stops, cur.MinCost+1)
 		s.Nodes[PathString(node.Robots)] = node
 		heap.Push(&s.Unvisited, node)
 
 		if EqualPaths(node.Robots, s.Stops) {
-			s.Solution = node.Commands
+			s.Solution = node.MinCost
 			s.Last = node
 		}
 	}
 }
 
 func (s *Solver) IsDone() bool {
-	return len(s.Unvisited) == 0 || len(s.Solution) != 0
+	return len(s.Unvisited) == 0 || s.Solution != 0
 }
 
 var (
@@ -216,32 +214,24 @@ func Dist(p1, p2 *Point) int {
 
 // PQNode is a node for use in a priority queue.
 type PQNode struct {
-	Starts    []*Point
-	Robots    []*Point
-	Shelters  []*Point
-	MinCost   int
-	Index     int
-	Visited   bool
-	From      *PQNode
-	Commands  string
-	DistLeft  int
-	FromStart int
-	DistTot   int
+	Robots  []*Point
+	MinCost int
+	Index   int
+	Visited bool
+	// DistLeft  int
+	// FromStart int
+	DistTot int
 }
 
-func NewPQNode(startingPoints, robots, shelters []*Point, commands string, from *PQNode) *PQNode {
+func NewPQNode(startingPoints, robots, shelters []*Point, minCost int) *PQNode {
 	rv := &PQNode{
-		Starts:    startingPoints,
-		Robots:    CopyAppend(robots),
-		Shelters:  shelters,
-		MinCost:   len(commands),
-		Index:     -1,
-		Commands:  commands,
-		From:      from,
-		DistLeft:  SumDistances(robots, shelters),
-		FromStart: SumDistances(startingPoints, robots),
+		Robots:  CopyAppend(robots),
+		MinCost: minCost,
+		Index:   -1,
+		// DistLeft:  SumDistances(robots, shelters),
+		// FromStart: SumDistances(startingPoints, robots),
 	}
-	rv.DistTot = rv.DistLeft + rv.MinCost
+	rv.DistTot = SumDistances(robots, shelters) + rv.MinCost
 	return rv
 }
 
@@ -249,7 +239,7 @@ func (n *PQNode) String() string {
 	if n == nil {
 		return "<nil:*PQNode>"
 	}
-	return fmt.Sprintf("%s = %d = %q", PathString(n.Robots), n.MinCost, n.Commands)
+	return fmt.Sprintf("%s = %d", PathString(n.Robots), n.MinCost)
 }
 
 // PriorityQueue implements heap.Interface and holds PQNodes.
@@ -261,9 +251,9 @@ func (pq PriorityQueue) Len() int { return len(pq) }
 // Less returns true if entry i is less than entry j.
 func (pq PriorityQueue) Less(i, j int) bool {
 	// If risks are different, use that for comparisons first.
-	// if pq[i].MinCost != pq[j].MinCost {
-	// 	return pq[i].MinCost < pq[j].MinCost
-	// }
+	if pq[i].MinCost != pq[j].MinCost {
+		return pq[i].MinCost < pq[j].MinCost
+	}
 	if pq[i].DistTot != pq[j].DistTot {
 		return pq[i].DistTot < pq[j].DistTot
 	}
@@ -272,7 +262,10 @@ func (pq PriorityQueue) Less(i, j int) bool {
 	// 	return pq[i].FromStart > pq[j].FromStart
 	// }
 	// The one with the shorter distance left is "less".
-	return pq[i].DistLeft < pq[j].DistLeft
+	// if pq[i].DistLeft != pq[j].DistLeft {
+	// 	return pq[i].DistLeft < pq[j].DistLeft
+	// }
+	return false
 }
 
 // Swap swaps the entries at i and j.
@@ -322,7 +315,7 @@ type Region struct {
 	Grid     [][]string
 	Robots   []*Point
 	Shelters []*Point
-	Commands string
+	Solution int
 }
 
 func NewRegion(grid [][]string) *Region {
