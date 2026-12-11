@@ -113,7 +113,6 @@ func EnhanceMore(grid [][]string) [][]string {
 		if fixed == 0 {
 			break
 		}
-
 	}
 
 	return rv

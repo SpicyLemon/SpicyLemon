@@ -70,7 +70,7 @@ func NewSolver(r *Region) *Solver {
 		Nodes:     make(map[string]*PQNode),
 		Unvisited: make(PriorityQueue, 0, 100),
 	}
-	start := NewPQNode(rv.Starts, rv.Starts, rv.Stops, 0)
+	start := NewPQNode(rv.Starts, rv.Stops, 0)
 	rv.Unvisited.Push(start)
 	heap.Init(&rv.Unvisited)
 	return rv
@@ -98,7 +98,7 @@ func (s *Solver) Wander() {
 
 func (s *Solver) CalculateNext() {
 	defer FuncEnding(FuncStarting())
-	cur := heap.Pop(&s.Unvisited).(*PQNode)
+	cur := heap.Pop(&s.Unvisited).(*PQNode) //nolint:forcetypeassert // We know this will always be a PQNode.
 	cur.Visited = true
 	s.Last = cur
 	s.Visited++
@@ -118,7 +118,7 @@ func (s *Solver) CalculateNext() {
 			continue
 		}
 
-		node := NewPQNode(s.Starts, nextRobots, s.Stops, cur.MinCost+1)
+		node := NewPQNode(nextRobots, s.Stops, cur.MinCost+1)
 		s.Nodes[PathString(node.Robots)] = node
 		heap.Push(&s.Unvisited, node)
 
@@ -218,18 +218,14 @@ type PQNode struct {
 	MinCost int
 	Index   int
 	Visited bool
-	// DistLeft  int
-	// FromStart int
 	DistTot int
 }
 
-func NewPQNode(startingPoints, robots, shelters []*Point, minCost int) *PQNode {
+func NewPQNode(robots, shelters []*Point, minCost int) *PQNode {
 	rv := &PQNode{
 		Robots:  CopyAppend(robots),
 		MinCost: minCost,
 		Index:   -1,
-		// DistLeft:  SumDistances(robots, shelters),
-		// FromStart: SumDistances(startingPoints, robots),
 	}
 	rv.DistTot = SumDistances(robots, shelters) + rv.MinCost
 	return rv
@@ -257,14 +253,6 @@ func (pq PriorityQueue) Less(i, j int) bool {
 	if pq[i].DistTot != pq[j].DistTot {
 		return pq[i].DistTot < pq[j].DistTot
 	}
-	// if pq[i].FromStart != pq[j].FromStart {
-	// 	// The one that's further from home is "less".
-	// 	return pq[i].FromStart > pq[j].FromStart
-	// }
-	// The one with the shorter distance left is "less".
-	// if pq[i].DistLeft != pq[j].DistLeft {
-	// 	return pq[i].DistLeft < pq[j].DistLeft
-	// }
 	return false
 }
 
@@ -277,7 +265,7 @@ func (pq PriorityQueue) Swap(i, j int) {
 
 // Push adds an node to the priority queue.
 func (pq *PriorityQueue) Push(x interface{}) {
-	node := x.(*PQNode)
+	node := x.(*PQNode) //nolint:forcetypeassert // We know this will always be a PQNode.
 	node.Index = len(*pq)
 	*pq = append(*pq, node)
 }

@@ -118,7 +118,7 @@ func (s *Solver) Wander() {
 
 func (s *Solver) CalculateNext() {
 	defer FuncEnding(FuncStarting())
-	cur := heap.Pop(&s.Unvisited).(*PQNode)
+	cur := heap.Pop(&s.Unvisited).(*PQNode) //nolint:forcetypeassert // We know this is always a PQNode, and want to panic otherwise.
 	cur.Visited = true
 	s.Last = cur
 	Debugf("Analyzing %s", cur)
@@ -246,7 +246,7 @@ func (pq PriorityQueue) Swap(i, j int) {
 
 // Push adds an node to the priority queue.
 func (pq *PriorityQueue) Push(x interface{}) {
-	node := x.(*PQNode)
+	node := x.(*PQNode) //nolint:forcetypeassert // We know this will always be a PQNode.
 	node.Index = len(*pq)
 	*pq = append(*pq, node)
 }
@@ -288,13 +288,15 @@ func CreateRobotGoals(regions [][][]string) []*RobotGoal {
 					rCount++
 					// Robot, first check line number.
 					if y != 1 {
-						Stderrf("Region %d: Robot %q found off of row 1 at (%d, %d).", r+1, tile, x, y)
+						Stderrf("Region %d: Robot %q found off of row 1 at (%d, %d).",
+							r+1, tile, x, y)
 						return nil
 					}
 					// Next check wall of crystals to the left.
 					for y2 := range region {
 						if region[y2][x-1] != CRYSTAL {
-							Stderrf("Region %d: Robot %q at (%d, %d) is not next to a wall. See (%d, %d).", r+1, tile, x, y, x-1, y2)
+							Stderrf("Region %d: Robot %q at (%d, %d) is not next to a wall. See (%d, %d).",
+								r+1, tile, x, y, x-1, y2)
 							return nil
 						}
 					}
@@ -303,13 +305,15 @@ func CreateRobotGoals(regions [][][]string) []*RobotGoal {
 					sCount++
 					// Shelter, first check line number.
 					if y != len(region)-2 {
-						Stderrf("Region %d: Shelter %q found off of 2nd to last row at (%d, %d) (of (%d, %d).", r+1, tile, x, y, len(region[0]), len(region))
+						Stderrf("Region %d: Shelter %q found off of 2nd to last row at (%d, %d) (of (%d, %d).",
+							r+1, tile, x, y, len(region[0]), len(region))
 						return nil
 					}
 					// Next check wall of crystals to the right.
 					for y2 := range region {
 						if region[y2][x+1] != CRYSTAL {
-							Stderrf("Region %d: Shelter %q at (%d, %d) is not next to a wall. See (%d, %d).", r+1, tile, x, y, x+1, y2)
+							Stderrf("Region %d: Shelter %q at (%d, %d) is not next to a wall. See (%d, %d).",
+								r+1, tile, x, y, x+1, y2)
 							return nil
 						}
 					}
@@ -337,7 +341,7 @@ func CreateRobotGoals(regions [][][]string) []*RobotGoal {
 			}
 		}
 
-		// And last, but not least (actualy yeah, it's the least, but whatever, don't tell it we probably already did this).
+		// And last, but not least (actually yeah, it's the least, but whatever, don't tell it we probably already did this).
 		for y := range region {
 			if x := 0; region[y][x] != CRYSTAL {
 				Stderrf("Region %d: Left edge %q at (%d, %d) is not a crystal %q.", r+1, region[y][x], x, y, CRYSTAL)
@@ -348,7 +352,8 @@ func CreateRobotGoals(regions [][][]string) []*RobotGoal {
 				return nil
 			}
 		}
-		// I know these can now be deleted, but whatever, it takes less than 2 microseconds (which is probably mostly just the start/stop output).
+		// I know these can now be deleted, but whatever, it takes less than 2 microseconds
+		// (which is probably mostly just the start/stop output).
 	}
 
 	// Now we parse the RobotGoals!
@@ -407,10 +412,9 @@ func (r *RobotGoal) String() string {
 		return "<nil:*RobotGoal>"
 	}
 	color := []*Point{r.Robot, r.Shelter}
-	hl := []*Point{r.Robot, r.Shelter}
-	for _, p := range r.ShortestPath {
-		hl = append(hl, p)
-	}
+	hl := make([]*Point, 0, 2+len(r.ShortestPath))
+	hl = append(hl, r.Robot, r.Shelter)
+	hl = append(hl, r.ShortestPath...)
 	return fmt.Sprintf("%sThe Shortest Path is %d points long.\nThere are %d path points.\n",
 		CreateIndexedGridString(r.Region, color, hl), len(r.ShortestPath), r.PathCount)
 }
