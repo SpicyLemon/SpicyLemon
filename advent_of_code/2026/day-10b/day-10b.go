@@ -24,7 +24,13 @@ func Solve(params *Params) (string, error) {
 		return "", err
 	}
 	Debugf("Parsed Input:\n%s", input)
-	regions := CreateRegions(input.Regions)
+	regions1 := CreateRegions(input.Regions)
+	regions := make([]*Region, len(regions1))
+	regions[0] = regions1[0]
+	for i := 2; i < len(regions); i++ {
+		regions[i-1] = regions1[i]
+	}
+	regions[len(regions)-1] = regions1[1]
 	if debug {
 		for i, r := range regions {
 			Stderrf("Region %d of %d:\n%s", i+1, len(regions), r)
@@ -42,6 +48,67 @@ func Solve(params *Params) (string, error) {
 		}
 	}
 	return fmt.Sprintf("%d", answer), nil
+}
+
+// A SingleSolver will map out the shortest route from each path point (and it's starting point) to its shelter.
+type SingleSolver struct {
+	Region    [][]string
+	Start     *Point
+	Stop      *Point
+	Nodes     [][]*PQNode
+	Unvisited PriorityQueue
+	Visited   int
+	Last      *PQNode
+	Solution  [][]int
+}
+
+func (s *SingleSolver) String() string {
+	if s == nil {
+		return "<nil:*SingleSolver>"
+	}
+	return fmt.Sprintf("Unvisited: %d, Visited: %d", len(s.Unvisited), s.Visited)
+}
+
+const (
+	// BIG_NUMBER is a number larger than any min-cost should be,
+	// but small enough to not overflow if we add to it (e.g. MinCost+1)
+	BIG_NUMBER = 1_000_000_000_000
+)
+
+func NewSingleSolver(r *Region, index int) {
+	rv := &Solver{
+		Region:    r.Grid,
+		Start:     r.Robots[index],
+		Stop:      r.Shelters[index],
+		Nodes:     make([][]*PQNode, len(r.Grid)),
+		Unvisited: make(PriorityQueue, 0, 100),
+	}
+	for y := range r.Grid {
+		rv.Nodes[y] = make([]*PQNode, len(r.Grid[y]))
+	}
+
+	startNode := NewPQNode([]*Point{rv.Start}, []*Point{rv.Stop}, 0)
+	rv.Nodes[rv.Start.Y][rv.Start.X] = startNode
+	rv.Unvisited.Push(startNode)
+
+	// Assume the start is in the upper left and stop is lower right.
+	// Create the PQNodes for all path points because we want to solve for all of them.
+	for y := rv.Start.Y; y <= rv.Stop.Y; y++ {
+		for x := rv.Start.X; y <= rv.Stop.X; y++ {
+			if rv.Nodex[y][x] != nil {
+				continue
+			}
+			tile := rv.Region[y][x]
+			if tile == PATH || tile == ROBOT || tile == SHELTER {
+				node := NewPQNode([]*Point{NewPoint(x, y)}, []*Point{rv.Stop}, BIG_NUMBER)
+				rv.Nodes[y][x] = node
+				rv.Unvisited.Push(node)
+			}
+		}
+	}
+
+	heap.Init(&rv.Unvisited)
+	return rv
 }
 
 func SolveShortest(r *Region) int {
@@ -93,7 +160,7 @@ func (s *Solver) Wander() {
 			Stderrf("After %d million steps, solver: %s", i/1_000_000, s)
 		}
 	}
-	Verbosef("Solver finished after %d moves.", i)
+	Verbosef("Solver finished after %d moves: %d", i, s.Solution)
 }
 
 func (s *Solver) CalculateNext() {
