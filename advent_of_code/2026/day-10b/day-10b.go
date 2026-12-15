@@ -441,6 +441,7 @@ type PQNode struct {
 	Index       int
 	Visited     bool
 	MinCostLeft int
+	Weight      int
 }
 
 func NewPQNode(robots []*Point, minCost, distToShelter int) *PQNode {
