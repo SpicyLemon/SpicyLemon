@@ -69,8 +69,7 @@ func TryCount(instructions []*Instruction) int {
 			stopID = keyIDs[i+1]
 		}
 		r := IdentifyRange(id, startID, stopID, instructions)
-		added := ranges[len(ranges)-1].TryCombine(r)
-		if !added {
+		if len(ranges) == 0 || !ranges[len(ranges)-1].TryCombine(r) {
 			ranges = append(ranges, r)
 		}
 	}
@@ -309,31 +308,31 @@ func (i *Instruction) justSub(acc int) int {
 }
 
 func (i *Instruction) ifLTAdd(acc int) int {
-	if acc >= i.IfAmt {
-		return acc
+	if acc < i.IfAmt {
+		return acc + i.Amt
 	}
-	return acc + i.Amt
+	return acc
 }
 
 func (i *Instruction) ifLTSub(acc int) int {
-	if acc >= i.IfAmt {
-		return acc
+	if acc < i.IfAmt {
+		return i.Amt - acc
 	}
-	return i.Amt - acc
+	return acc
 }
 
 func (i *Instruction) ifGTAdd(acc int) int {
-	if acc <= i.IfAmt {
-		return acc
+	if acc > i.IfAmt {
+		return acc + i.Amt
 	}
-	return acc + i.Amt
+	return acc
 }
 
 func (i *Instruction) ifGTSub(acc int) int {
-	if acc <= i.IfAmt {
-		return acc
+	if acc > i.IfAmt {
+		return i.Amt - acc
 	}
-	return i.Amt - acc
+	return acc
 }
 
 func AddInt(a, b int) (int, bool) {
