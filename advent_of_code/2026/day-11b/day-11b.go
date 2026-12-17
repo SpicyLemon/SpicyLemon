@@ -1,12 +1,14 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"math"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,67 +26,43 @@ func Solve(params *Params) (string, error) {
 		return "", err
 	}
 	Debugf("Parsed Input:\n%s", input)
-	// NoWayThisWorks(input.Instructions)
-	answer := ApplyInstructions(2026, input.Instructions)
-	answer2 := RunInstructions(2026, input.Instructions)
-	TryCount(input.Instructions)
-	if answer != answer2 {
-		Stderrf("answers don't match: %d vs %d", answer, answer2)
+	ranges := ReverseInstructions(2026, input.Instructions)
+	if debug {
+		Stderrf("Ranges (%d):\n%s", len(ranges), StringNumberJoin(ranges, 0, "\n"))
 	}
+	answer := CountAll(ranges)
 	return fmt.Sprintf("%d", answer), nil
 }
 
-func TryCount(instructions []*Instruction) int {
-	defer FuncEnding(FuncStarting())
-	// Through trial and error, I'm pretty sure that I can put these bounds on the location id.
-	// It's [-67,710,287,335,922  164,144,982,182,050]. That's almost 232 trillion numbers to check.
-
-	// First, do a flyover of the numbers and keep track of any that are 2026.
-	var keyIDs []int
-	checked := 0
-	minID := -67_710_287_335_922
-	maxID := 164_144_982_182_050
-	for i := minID; i < maxID; i += 50_000_000 {
-		itemID := RunInstructions(i, instructions)
-		if itemID == 2026 {
-			keyIDs = append(keyIDs, i)
+func ReverseInstructions(result int, instructions []*Instruction) []*Range {
+	rv := []*Range{NewRange(result, result)}
+	for i := len(instructions) - 1; i >= 0; i-- {
+		var newRanges []*Range
+		for _, acc := range rv {
+			r1, r2 := instructions[i].R(acc)
+			if debug {
+				Stderrf("%35s   %s <= %s %s", instructions[i], acc, r1, r2)
+			}
+			if r1 != nil {
+				newRanges = append(newRanges, r1)
+			}
+			if r2 != nil {
+				newRanges = append(newRanges, r2)
+			}
 		}
-		checked++
-		// Debugf("%d => %d", i, itemID)
-	}
-	Debugf("Found %d key ids among %d IDs checked.", len(keyIDs), checked)
-
-	// Okay, now we travel out from each keyID to try to find the cutoff.
-	var ranges []*Range
-	for i, id := range keyIDs {
-		startID := minID
-		if i > 0 {
-			startID = keyIDs[i-1]
-		}
-		if len(ranges) > 0 && ranges[len(ranges)-1].Stop > startID {
-			startID = ranges[len(ranges)-1].Stop
-		}
-		stopID := maxID
-		if i < len(keyIDs)-1 {
-			stopID = keyIDs[i+1]
-		}
-		r := IdentifyRange(id, startID, stopID, instructions)
-		if len(ranges) == 0 || !ranges[len(ranges)-1].TryCombine(r) {
-			ranges = append(ranges, r)
+		rv = SimplifyRanges(newRanges)
+		if debug {
+			Stderrf("[%d]: %s =>\n%s", i, instructions[i], rv)
 		}
 	}
-
-	rv := 0
-	for _, r := range ranges {
-		rv += r.GetWidth()
-	}
-
-	return 0
+	return rv
 }
 
-func IdentifyRange(keyID, minID, maxID int, instructions []*Instruction) *Range {
-	rv := &Range{}
-	// TODO: Finish this.
+func CountAll(ranges []*Range) int {
+	rv := 0
+	for _, r := range ranges {
+		rv += r.Count()
+	}
 	return rv
 }
 
@@ -97,11 +75,35 @@ func NewRange(start, stop int) *Range {
 	return &Range{Start: start, Stop: stop}
 }
 
-func (r *Range) GetWidth() int {
+func (r *Range) String() string {
+	if r == nil {
+		return "<nil:*Range>"
+	}
+	return fmt.Sprintf("[%d,%d]", r.Start, r.Stop)
+}
+
+func (r *Range) Count() int {
 	return r.Stop - r.Start + 1
 }
 
+func (r *Range) Subtract(amt int) *Range {
+	return &Range{
+		Start: r.Start - amt,
+		Stop:  r.Stop - amt,
+	}
+}
+
+func (r *Range) SubtractFrom(amt int) *Range {
+	return &Range{
+		Start: amt - r.Stop,
+		Stop:  amt - r.Start,
+	}
+}
+
 func (r *Range) TryCombine(r2 *Range) bool {
+	if r2 == nil {
+		return true
+	}
 	// R2 completely in R1.
 	if r.Contains(r2.Start) && r.Contains(r2.Stop) {
 		return true
@@ -113,12 +115,12 @@ func (r *Range) TryCombine(r2 *Range) bool {
 		return true
 	}
 	// R2's start is inside R1, but not R2's stop.
-	if r.Contains(r2.Start) && !r.Contains(r.Stop) {
+	if r.Contains(r2.Start) && !r.Contains(r2.Stop) {
 		r.Stop = r2.Stop
 		return true
 	}
 	// R2's stop is inside R1, but not R2's start.
-	if !r.Contains(r2.Start) && r.Contains(r.Stop) {
+	if !r.Contains(r2.Start) && r.Contains(r2.Stop) {
 		r.Start = r2.Start
 		return true
 	}
@@ -147,31 +149,50 @@ func (r *Range) Contains(val int) bool {
 	return r.Start <= val && val <= r.Stop
 }
 
-func NoWayThisWorks(instructions []*Instruction) int {
-	rv := 0
-	var itemID int
-	count := uint64(0)
-	for i := -67_710_288_335_921; i < 164_144_982_182_055; i++ {
-		count++
-		itemID = RunInstructions(i, instructions)
-		if itemID == 2026 {
-			// Debugf("%d => %d", i, itemID)
-			rv++
-		} else {
-			Debugf("%d => %d", i, itemID)
+func (r *Range) Copy() *Range {
+	if r == nil {
+		return nil
+	}
+	return NewRange(r.Start, r.Stop)
+}
+
+func RangeIntersection(r1, r2 *Range) *Range {
+	start := r1.Start
+	if r2.Start > start {
+		start = r2.Start
+	}
+	stop := r1.Stop
+	if r2.Stop < stop {
+		stop = r2.Stop
+	}
+	if start <= stop {
+		return NewRange(start, stop)
+	}
+	return nil
+}
+
+func SimplifyRanges(rangesIn []*Range) []*Range {
+	if len(rangesIn) < 2 {
+		return rangesIn
+	}
+	ranges := slices.Clone(rangesIn)
+	slices.SortFunc(ranges, func(a, b *Range) int {
+		rv := cmp.Compare(a.Start, b.Start)
+		if rv != 0 {
+			return rv
 		}
-		if count%1_000_000 == 0 {
-			Debugf("Current: %d => %d (%d)", i, itemID, rv)
+		return cmp.Compare(a.Stop, b.Stop)
+	})
+	rv := make([]*Range, 1, len(ranges))
+	rv[0] = ranges[0].Copy()
+	cur := 0
+	for _, r := range ranges {
+		if !rv[cur].TryCombine(r) {
+			rv = append(rv, r.Copy())
+			cur++
 		}
 	}
 	return rv
-}
-
-func RunInstructionsABunch(instructions []*Instruction) {
-	for i := -67_710_288_335_921; i < -67_710_288_335_856; i++ {
-		itemID := ApplyInstructions(i, instructions)
-		Stdoutf("%d => %d", i, itemID)
-	}
 }
 
 func RunInstructions(acc int, instructions []*Instruction) int {
@@ -200,6 +221,7 @@ type Instruction struct {
 	If    string
 	IfAmt int
 	F     func(acc int) int
+	R     func(acc *Range) (*Range, *Range)
 }
 
 //nolint:dupword // The linter complains about the // acc = acc lines below.
@@ -236,8 +258,10 @@ func NewInstruction(line string) (*Instruction, error) {
 	if len(fields) == 5 {
 		if rv.Op == "+" {
 			rv.F = rv.justAdd
+			rv.R = rv.revJustAdd
 		} else {
 			rv.F = rv.justSub
+			rv.R = rv.revJustSub
 		}
 		return rv, nil
 	}
@@ -255,14 +279,18 @@ func NewInstruction(line string) (*Instruction, error) {
 	case ">":
 		if rv.Op == "+" {
 			rv.F = rv.ifGTAdd
+			rv.R = rv.revIfGTAdd
 		} else {
 			rv.F = rv.ifGTSub
+			rv.R = rv.revIfGTSub
 		}
 	case "<":
 		if rv.Op == "+" {
 			rv.F = rv.ifLTAdd
+			rv.R = rv.revIfLTAdd
 		} else {
 			rv.F = rv.ifLTSub
+			rv.R = rv.revIfLTSub
 		}
 	}
 
@@ -333,6 +361,62 @@ func (i *Instruction) ifGTSub(acc int) int {
 		return i.Amt - acc
 	}
 	return acc
+}
+
+func (i *Instruction) revJustAdd(acc *Range) (*Range, *Range) {
+	return acc.Subtract(i.Amt), nil
+}
+
+func (i *Instruction) revJustSub(acc *Range) (*Range, *Range) {
+	return acc.SubtractFrom(i.Amt), nil
+}
+
+func (i *Instruction) revIfLTAdd(acc *Range) (*Range, *Range) {
+	skipped := RangeIntersection(acc, NewRange(i.IfAmt, math.MaxInt))
+	taken := RangeIntersection(acc.Subtract(i.Amt), NewRange(math.MinInt, i.IfAmt-1))
+	if skipped == nil {
+		return taken, nil
+	}
+	if skipped.TryCombine(taken) {
+		return skipped, nil
+	}
+	return skipped, taken
+}
+
+func (i *Instruction) revIfLTSub(acc *Range) (*Range, *Range) {
+	skipped := RangeIntersection(acc, NewRange(i.IfAmt, math.MaxInt))
+	taken := RangeIntersection(acc.SubtractFrom(i.Amt), NewRange(math.MinInt, i.IfAmt-1))
+	if skipped == nil {
+		return taken, nil
+	}
+	if skipped.TryCombine(taken) {
+		return skipped, nil
+	}
+	return skipped, taken
+}
+
+func (i *Instruction) revIfGTAdd(acc *Range) (*Range, *Range) {
+	skipped := RangeIntersection(acc, NewRange(math.MinInt, i.IfAmt))
+	taken := RangeIntersection(acc.Subtract(i.Amt), NewRange(i.IfAmt+1, math.MaxInt))
+	if skipped == nil {
+		return taken, nil
+	}
+	if skipped.TryCombine(taken) {
+		return skipped, nil
+	}
+	return skipped, taken
+}
+
+func (i *Instruction) revIfGTSub(acc *Range) (*Range, *Range) {
+	skipped := RangeIntersection(acc, NewRange(math.MinInt, i.IfAmt))
+	taken := RangeIntersection(acc.SubtractFrom(i.Amt), NewRange(i.IfAmt+1, math.MaxInt))
+	if skipped == nil {
+		return taken, nil
+	}
+	if skipped.TryCombine(taken) {
+		return skipped, nil
+	}
+	return skipped, taken
 }
 
 func AddInt(a, b int) (int, bool) {
