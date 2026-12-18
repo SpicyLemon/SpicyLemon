@@ -16,14 +16,6 @@ import (
 const DEFAULT_COUNT = 0
 const SHIFT_REGIONS = false
 
-// maxSolutions are the maximum solution length for each of the provided regions.
-// The were determined by running a version of this program that looked for
-// any solution (rather than just the shortest one).
-var maxSolutions = map[string][]int{
-	DEFAULT_INPUT_FILE: {25, 25, 40},
-	"actual.input":     {36, 43, 40, 121, 611},
-}
-
 // Solve is the main entry point to finding a solution.
 // The string it returns should be (or include) the answer.
 func Solve(params *Params) (string, error) {
@@ -35,27 +27,17 @@ func Solve(params *Params) (string, error) {
 	Debugf("Parsed Input:\n%s", input)
 	regions1 := CreateRegions(input.Regions)
 
-	maxes1 := maxSolutions[params.InputFile]
-	if maxes1 == nil {
-		return "", fmt.Errorf("program cannot handle file named %q", params.InputFile)
-	}
-
 	// The 2nd region from the actual input has 12 robots and is the trickiest to solve.
 	// Set SHIFT_REGIONS = true to move the 2nd region to the last (and move the rest up one).
 	regions := make([]*Region, len(regions1))
-	maxes := make([]int, len(maxes1))
 	if SHIFT_REGIONS {
 		regions[0] = regions1[0]
-		maxes[0] = maxes1[0]
 		for i := 2; i < len(regions); i++ {
 			regions[i-1] = regions1[i]
-			maxes[i-1] = maxes1[i]
 		}
 		regions[len(regions)-1] = regions1[1]
-		maxes[len(maxes)-1] = maxes1[1]
 	} else {
 		copy(regions, regions1)
-		copy(maxes, maxes1)
 	}
 
 	if debug {
@@ -67,7 +49,7 @@ func Solve(params *Params) (string, error) {
 	answer := 1
 	steps := make([]int, len(regions))
 	for r, region := range regions {
-		steps[r] = SolveShortest(region, maxes[r])
+		steps[r] = SolveShortest(region)
 		answer *= steps[r]
 	}
 	if verbose {
@@ -114,9 +96,9 @@ const (
 	BIG_NUMBER = 1_000_000_000_000
 )
 
-func SolveShortest(r *Region, maxSol int) int {
+func SolveShortest(r *Region) int {
 	minSteps := GetMinStepsToShelters(r)
-	solver := NewSolver(r, minSteps, maxSol)
+	solver := NewSolver(r, minSteps)
 	solver.Wander()
 	r.Solution = solver.Solution
 	return solver.Solution
@@ -127,7 +109,6 @@ type Solver struct {
 	Starts         []*Point
 	Stops          []*Point
 	StepsToShelter [][]int
-	MaxSolution    int
 	Nodes          map[string]*PQNode
 	Unvisited      PriorityQueue
 	Visited        int
@@ -135,13 +116,12 @@ type Solver struct {
 	Solution       int
 }
 
-func NewSolver(r *Region, stepsToShelter [][]int, maxSol int) *Solver {
+func NewSolver(r *Region, stepsToShelter [][]int) *Solver {
 	rv := &Solver{
 		Region:         r.Grid,
 		Starts:         CopyAppend(r.Robots),
 		Stops:          CopyAppend(r.Shelters),
 		StepsToShelter: stepsToShelter,
-		MaxSolution:    maxSol,
 		Nodes:          make(map[string]*PQNode),
 		Unvisited:      make(PriorityQueue, 0, 100),
 		Solution:       BIG_NUMBER,
@@ -179,11 +159,6 @@ func (s *Solver) CalculateNext() {
 	s.Last = cur
 	s.Visited++
 	Debugf("Analyzing %s", cur)
-
-	// If this one is longer than the max solution, go ahead and stop now.
-	if cur.MinCost+cur.MinCostLeft > s.MaxSolution {
-		return
-	}
 
 	robotSets, _ := s.GetNextMoves(cur)
 	for _, nextRobots := range robotSets {
@@ -233,7 +208,8 @@ func toStoredPoints(pts []*Point) []*Point {
 }
 
 func (s *Solver) IsDone() bool {
-	return len(s.Unvisited) == 0 || s.Solution <= s.MaxSolution
+	// Done once nothing left in the queue could beat the best solution found so far.
+	return len(s.Unvisited) == 0 || s.Unvisited[0].Weight >= s.Solution
 }
 
 func (s *Solver) SumStepsToShelter(robots []*Point) int {
