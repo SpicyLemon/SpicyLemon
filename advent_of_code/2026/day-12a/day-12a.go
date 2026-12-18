@@ -1,6 +1,7 @@
 package main
 
 import (
+	"container/heap"
 	"errors"
 	"fmt"
 	"os"
@@ -37,7 +38,7 @@ func Solve(params *Params) (string, error) {
 func OutputFloor(rooms map[string]*Room, count int) {
 	floor := rooms["T"].Recursive
 	roomWidth := len(floor)
-	if Pow(roomWidth, count+2) > 1000 {
+	if Pow(roomWidth, count+1) > 200 {
 		Stdoutf("Not outputting floor because it would be too big.")
 		return
 	}
@@ -62,6 +63,11 @@ func OutputFloor(rooms map[string]*Room, count int) {
 	}
 
 	Stdoutf("Floorplan:\n%s", CreateIndexedGridString(floor, []*Point(nil), nil))
+
+	if roomWidth*len(floor) > 200 {
+		Stdoutf("Not outputting the actual floor because it would be too big.")
+		return
+	}
 
 	newFloor := make([][]string, len(floor)*roomWidth)
 	for y, row := range floor {
@@ -152,6 +158,90 @@ func ParseInput(lines []string) (*Input, error) {
 	}
 	rv.Rooms = append(rv.Rooms, NewRoom(lines[startI:]))
 	return &rv, nil
+}
+
+// -------------------------------------------------------------------------------------------------
+// ---------------------------------------  Dijkstra stuff  ----------------------------------------
+// -------------------------------------------------------------------------------------------------
+
+// PQNode is a node for use in a priority queue.
+type PQNode struct {
+	Loc     *Point
+	MinCost int
+	Index   int
+	Visited bool
+}
+
+func NewPQNode(loc *Point, minCost, index int) *PQNode {
+	return &PQNode{
+		Loc:     loc,
+		MinCost: minCost,
+		Index:   index,
+	}
+}
+
+func (n *PQNode) String() string {
+	if n == nil {
+		return "<nil:*PQNode>"
+	}
+	return fmt.Sprintf("[%d]: %s = %d (%t)", n.Index, n.Loc, n.MinCost, n.Visited)
+}
+
+// PriorityQueue implements heap.Interface and holds PQNodes.
+type PriorityQueue []*PQNode
+
+// Len returns the length of this priority queue.
+func (pq PriorityQueue) Len() int { return len(pq) }
+
+// Less returns true if entry i is less than entry j.
+func (pq PriorityQueue) Less(i, j int) bool {
+	// If risks are different, use that for comparisons first.
+	if pq[i].MinCost != pq[j].MinCost {
+		return pq[i].MinCost < pq[j].MinCost
+	}
+	// Use the y value now.
+	if pq[i].Loc.Y != pq[j].Loc.Y {
+		return pq[i].Loc.Y < pq[j].Loc.Y
+	}
+	// We're only really concerned about going left to right, so we skip coparing the x values.
+	// It'd be "the most middle" one if we did anything with it.
+	// Just use the index as the final differentiator.
+	return pq[i].Index < pq[j].Index
+}
+
+// Swap swaps the entries at i and j.
+func (pq PriorityQueue) Swap(i, j int) {
+	pq[i], pq[j] = pq[j], pq[i]
+	pq[i].Index = i
+	pq[j].Index = j
+}
+
+// Push adds an node to the priority queue.
+func (pq *PriorityQueue) Push(x interface{}) {
+	node := x.(*PQNode) //nolint:forcetypeassert // We know this will always be a PQNode.
+	node.Index = len(*pq)
+	*pq = append(*pq, node)
+}
+
+// Pop removes the next node from the priority queue.
+func (pq *PriorityQueue) Pop() interface{} {
+	old := *pq
+	n := len(old)
+	node := old[n-1]
+	old[n-1] = nil  // avoid memory leak
+	node.Index = -1 // for safety
+	*pq = old[0 : n-1]
+	return node
+}
+
+// Update modifies the risk of a PQNode in the priority queue.
+func (pq *PriorityQueue) Update(node *PQNode, minCost int) {
+	node.MinCost = minCost
+	heap.Fix(pq, node.Index)
+}
+
+func (pq PriorityQueue) String() string {
+	return StringNumberJoin(pq, 0, "\n")
 }
 
 // -------------------------------------------------------------------------------------------------
