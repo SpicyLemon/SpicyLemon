@@ -14,7 +14,7 @@ import (
 )
 
 const DEFAULT_COUNT = 0
-const SHIFT_REGIONS = true
+const SHIFT_REGIONS = false
 
 // maxSolutions are the maximum solution length for each of the provided regions.
 // The were determined by running a version of this program that looked for
@@ -52,7 +52,7 @@ func Solve(params *Params) (string, error) {
 			maxes[i-1] = maxes1[i]
 		}
 		regions[len(regions)-1] = regions1[1]
-		maxes[len(maxes)-1] = maxes[1]
+		maxes[len(maxes)-1] = maxes1[1]
 	} else {
 		copy(regions, regions1)
 		copy(maxes, maxes1)
@@ -64,7 +64,6 @@ func Solve(params *Params) (string, error) {
 		}
 	}
 
-	Stderrf("Warning: This program takes 6 hours to complete.")
 	answer := 1
 	steps := make([]int, len(regions))
 	for r, region := range regions {
@@ -89,14 +88,18 @@ func GetMinStepsToShelters(region *Region) [][]int {
 		}
 	}
 
-	// For each robot, solve the min steps to the shelter for each path in that pair's effective area.
-	for i := range region.Robots {
-		slvr := NewSingleSolver(region, i)
-		slvr.Wander()
-		for y, row := range slvr.Solution {
-			for x, minCost := range row {
-				if minCost < BIG_NUMBER {
-					rv[y][x] = slvr.Solution[y][x]
+	// BFS out from each shelter to get the min steps from every reachable path to it.
+	for _, stop := range region.Shelters {
+		rv[stop.Y][stop.X] = 0
+		queue := []*Point{stop}
+		for len(queue) > 0 {
+			cur := queue[0]
+			queue = queue[1:]
+			for _, d := range DAllDirs {
+				n := AddPoints(cur, d)
+				if CanGo(region.Grid, n) && rv[n.Y][n.X] == BIG_NUMBER {
+					rv[n.Y][n.X] = rv[cur.Y][cur.X] + 1
+					queue = append(queue, n)
 				}
 			}
 		}
@@ -105,126 +108,11 @@ func GetMinStepsToShelters(region *Region) [][]int {
 	return rv
 }
 
-// A SingleSolver will map out the shortest route from each path point (and it's starting point) to its shelter.
-type SingleSolver struct {
-	Region    [][]string
-	Start     *Point
-	Stop      *Point
-	Nodes     [][]*PQNode
-	Unvisited PriorityQueue
-	Visited   int
-	Last      *PQNode
-	Solution  [][]int
-}
-
 const (
 	// BIG_NUMBER is a number larger than any min-cost should be,
 	// but small enough to not overflow if we add to it (e.g. MinCost+1)
 	BIG_NUMBER = 1_000_000_000_000
 )
-
-func NewSingleSolver(r *Region, index int) *SingleSolver {
-	rv := &SingleSolver{
-		Region:    r.Grid,
-		Start:     r.Robots[index],
-		Stop:      r.Shelters[index],
-		Nodes:     make([][]*PQNode, len(r.Grid)),
-		Unvisited: make(PriorityQueue, 0, 100),
-	}
-	for y := range r.Grid {
-		rv.Nodes[y] = make([]*PQNode, len(r.Grid[y]))
-	}
-
-	if debug {
-		pts := []*Point{rv.Start, rv.Stop}
-		Stdoutf("Solving single for %d:\n%s", index, CreateIndexedGridString(rv.Region, pts, pts))
-	}
-
-	// We start at the shelter and count steps away from that to each path point.
-	startNode := NewPQNode([]*Point{rv.Stop}, 0, 0)
-	rv.Nodes[rv.Start.Y][rv.Start.X] = startNode
-	rv.Unvisited.Push(startNode)
-
-	// Assume the start is in the upper left and stop is lower right.
-	// Create the PQNodes for all path points because we want to solve for all of them.
-	for y := rv.Start.Y; y <= rv.Stop.Y; y++ {
-		for x := rv.Start.X; x <= rv.Stop.X; x++ {
-			if rv.Nodes[y][x] != nil {
-				continue
-			}
-			tile := rv.Region[y][x]
-			if tile == PATH || tile == ROBOT || tile == SHELTER {
-				node := NewPQNode([]*Point{NewPoint(x, y)}, BIG_NUMBER, 0)
-				rv.Nodes[y][x] = node
-				rv.Unvisited.Push(node)
-			}
-		}
-	}
-
-	heap.Init(&rv.Unvisited)
-	return rv
-}
-
-func (s *SingleSolver) String() string {
-	if s == nil {
-		return "<nil:*SingleSolver>"
-	}
-	return fmt.Sprintf("Unvisited: %d, Visited: %d", len(s.Unvisited), s.Visited)
-}
-
-func (s *SingleSolver) Wander() {
-	defer FuncEnding(FuncStarting())
-	i := 0
-	for !s.IsDone() {
-		i++
-		s.CalculateNext()
-		if verbose && i%1_000_000 == 0 {
-			Stderrf("After %d million steps, single solver: %s", i/1_000_000, s)
-		}
-	}
-	Debugf("Single Solver finished after %d moves: %d", i, s.Solution)
-	s.Solution = make([][]int, len(s.Region))
-	for y := range s.Region {
-		s.Solution[y] = make([]int, len(s.Region[y]))
-		for x := range s.Region[y] {
-			if s.Nodes[y][x] != nil {
-				s.Solution[y][x] = s.Nodes[y][x].MinCost
-			} else {
-				s.Solution[y][x] = BIG_NUMBER
-			}
-		}
-	}
-}
-
-func (s *SingleSolver) CalculateNext() {
-	defer FuncEnding(FuncStarting())
-	cur := heap.Pop(&s.Unvisited).(*PQNode) //nolint:forcetypeassert // We know this will always be a PQNode.
-	cur.Visited = true
-	s.Last = cur
-	s.Visited++
-	Debugf("Analyzing %s", cur)
-
-	for _, nextNode := range s.GetNextMoves(cur) {
-		if cur.MinCost+1 < nextNode.MinCost {
-			s.Unvisited.Update(nextNode, cur.MinCost+1)
-		}
-	}
-}
-
-func (s *SingleSolver) IsDone() bool {
-	return len(s.Unvisited) == 0 || s.Solution != nil
-}
-
-func (s *SingleSolver) GetNextMoves(from *PQNode) []*PQNode {
-	var rv []*PQNode
-	for _, d := range DAllDirs {
-		pt := AddPoints(from.Robots[0], d)
-		if s.Nodes[pt.Y] != nil && s.Nodes[pt.Y][pt.X] != nil && !s.Nodes[pt.Y][pt.X].Visited {
-			rv = append(rv, s.Nodes[pt.Y][pt.X])
-		}
-	}
-	return rv
-}
 
 func SolveShortest(r *Region, maxSol int) int {
 	minSteps := GetMinStepsToShelters(r)
@@ -361,7 +249,7 @@ func (s *Solver) MinStepsToShelter(robots []*Point) int {
 	for _, robot := range robots {
 		v := s.StepsToShelter[robot.Y][robot.X]
 		if v < rv {
-			v = rv
+			rv = v
 		}
 	}
 	return rv
@@ -372,7 +260,7 @@ func (s *Solver) MaxStepsToShelter(robots []*Point) int {
 	for _, robot := range robots {
 		v := s.StepsToShelter[robot.Y][robot.X]
 		if v > rv {
-			v = rv
+			rv = v
 		}
 	}
 	return rv
@@ -511,6 +399,7 @@ func (pq *PriorityQueue) Pop() interface{} {
 // Update modifies the risk of a PQNode in the priority queue.
 func (pq *PriorityQueue) Update(node *PQNode, minCost int) {
 	node.MinCost = minCost
+	node.Weight = minCost + node.MinCostLeft
 	heap.Fix(pq, node.Index)
 }
 
