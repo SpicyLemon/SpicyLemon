@@ -32,8 +32,27 @@ func Solve(params *Params) (string, error) {
 	}
 	OutputFloor(rooms, params.Count)
 	SolveAllMundane(rooms)
-	// TODO: Solve the problem!
-	answer := -999999999999999999
+	// Level 0 is the mundane rooms. The starting T grid is level 1, and each recursive expansion adds a level.
+	topLevel := params.Count + 1
+	for level := 1; level <= topLevel; level++ {
+		SolveLevel(rooms, level)
+	}
+	// Any opening on the left edge to any opening on the right edge.
+	best := -1
+	for from, tos := range rooms["T"].squares[topLevel] {
+		if from.Side != LEFT {
+			continue
+		}
+		for to, squares := range tos {
+			if to.Side == RIGHT && (best < 0 || squares < best) {
+				best = squares
+			}
+		}
+	}
+	if best < 0 {
+		return "", errors.New("no path from left to right")
+	}
+	answer := best - 1 // Steps are one less than squares.
 	return fmt.Sprintf("%d", answer), nil
 }
 
@@ -67,8 +86,9 @@ func SolveMundane(room *Room) {
 				continue
 			}
 
-			room.SetSteps(startSide, stopSide, steps[stop.Y][stop.X]+1)
-			room.SetSteps(stopSide, startSide, steps[stop.Y][stop.X]+1)
+			// Store squares (steps + 1) so the level above can just add them up.
+			room.SetSquares(0, Opening{Side: startSide}, Opening{Side: stopSide}, steps[stop.Y][stop.X]+1)
+			room.SetSquares(0, Opening{Side: stopSide}, Opening{Side: startSide}, steps[stop.Y][stop.X]+1)
 			if debug {
 				Stderrf("Room %q from %s to %s is %d steps:\n%s", room.Name, startSide, stopSide, steps[stop.Y][stop.X],
 					CreateIndexedGridString(room.Mundane, []*Point{start, stop}, TracePath(froms, stop)))
@@ -126,92 +146,6 @@ func BFS(floor [][]string, start *Point) ([][]int, [][]*Point) {
 	return steps, froms
 }
 
-type Solver struct {
-	Floor     [][]string
-	Start     *Point
-	Stop      *Point
-	Nodes     [][]*PQNode
-	Unvisited PriorityQueue
-	Visited   int
-	Last      *PQNode
-	Solution  int
-}
-
-func NewSolver(floor [][]string, start, stop *Point) *Solver {
-	rv := &Solver{
-		Floor:     floor,
-		Start:     start,
-		Stop:      stop,
-		Nodes:     make([][]*PQNode, len(floor)),
-		Unvisited: make(PriorityQueue, 0, len(floor)*len(floor[0])/2),
-		Solution:  -1,
-	}
-	for y := range floor {
-		rv.Nodes[y] = make([]*PQNode, len(floor[y]))
-	}
-	rv.Unvisited.Push(NewPQNode(start, 0))
-	heap.Init(&rv.Unvisited)
-	return rv
-}
-
-func (s *Solver) String() string {
-	if s == nil {
-		return "<nil:*Solver>"
-	}
-	return fmt.Sprintf("Unvisited: %d, Visited: %d, Solution: %d", len(s.Unvisited), s.Visited, s.Solution)
-}
-
-func (s *Solver) Wander() {
-	defer FuncEnding(FuncStarting())
-	i := 0
-	for !s.IsDone() {
-		i++
-		s.CalculateNext()
-		if verbose && i%1_000_000 == 0 {
-			Stderrf("After %d million steps, solver: %s", i, s)
-		}
-	}
-	Verbosef("Finished after %d moves.", i)
-	if debug {
-		Stderrf("Solution: %d", s.Solution)
-	}
-}
-
-func (s *Solver) CalculateNext() {
-	defer FuncEnding(FuncStarting())
-	cur := heap.Pop(&s.Unvisited).(*PQNode) //nolint:forcetypeassert // We know this is always a PQNode, and want to panic otherwise.
-	cur.Visited = true
-	s.Last = cur
-	Debugf("Analyzing %s", cur)
-
-	if EqualPoints(cur.Loc, s.Stop) {
-		s.Solution = cur.MinCost
-		return
-	}
-
-	nextPoints := s.GetNextMoves(cur)
-	for _, nextPoint := range nextPoints {
-		existing := s.Nodes[nextPoint.Y][nextPoint.X]
-		if existing != nil {
-			if existing.Visited {
-				continue
-			}
-			if existing.MinCost > cur.MinCost+1 {
-				s.Unvisited.Update(existing, cur.MinCost+1)
-			}
-			continue
-		}
-
-		node := NewPQNode(nextPoint, cur.MinCost+1)
-		heap.Push(&s.Unvisited, node)
-		s.Nodes[nextPoint.Y][nextPoint.X] = node
-	}
-}
-
-func (s *Solver) IsDone() bool {
-	return len(s.Unvisited) == 0 || s.Solution > 0
-}
-
 var (
 	DUp    = NewPoint(0, -1)
 	DRight = NewPoint(1, 0)
@@ -221,13 +155,171 @@ var (
 	DAllDirs = []*Point{DUp, DRight, DDown, DLeft}
 )
 
-func (s *Solver) GetNextMoves(from *PQNode) []*Point {
-	var rv []*Point
-	for _, d := range DAllDirs {
-		p := AddPoints(from.Loc, d)
-		if CanGo(s.Floor, p) {
-			rv = append(rv, p)
+// Opening is one of the gaps in a room's outer wall.
+// Index counts along that side, starting at 0 at the top (LEFT/RIGHT sides) or the left (TOP/BOTTOM sides).
+// A mundane room has one opening per side (Index 0). At level L, a room has width^L openings per side.
+type Opening struct {
+	Side  Side
+	Index int
+}
+
+func (o Opening) String() string {
+	return fmt.Sprintf("%s%d", o.Side, o.Index)
+}
+
+// Doorway is a gap in the wall between two neighbouring cells of a Recursive grid,
+// or between an edge cell and the outside.
+// Vertical doorways are in the wall on the left of column X; horizontal ones are in the wall above row Y.
+// Index says which of the gaps in that shared wall it is (the cell's Opening.Index on that side).
+type Doorway struct {
+	Vertical bool
+	X, Y     int
+	Index    int
+}
+
+// CellDoorway returns the doorway that a cell's opening sits in.
+// A cell's RIGHT openings are the same doorways as its right neighbour's LEFT openings.
+func CellDoorway(x, y int, op Opening) Doorway {
+	switch op.Side {
+	case LEFT:
+		return Doorway{Vertical: true, X: x, Y: y, Index: op.Index}
+	case RIGHT:
+		return Doorway{Vertical: true, X: x + 1, Y: y, Index: op.Index}
+	case TOP:
+		return Doorway{Vertical: false, X: x, Y: y, Index: op.Index}
+	case BOTTOM:
+		return Doorway{Vertical: false, X: x, Y: y + 1, Index: op.Index}
+	}
+	panic(fmt.Errorf("unknown side %q", op.Side))
+}
+
+// IsOuter returns true if this doorway is in the outer wall of the whole grid.
+func (d Doorway) IsOuter(size int) bool {
+	if d.Vertical {
+		return d.X == 0 || d.X == size
+	}
+	return d.Y == 0 || d.Y == size
+}
+
+// AsOpening converts a doorway in the outer wall into an opening of the whole room.
+// perCell is how many openings each cell has per side.
+func (d Doorway) AsOpening(size, perCell int) Opening {
+	if d.Vertical {
+		side := LEFT
+		if d.X == size {
+			side = RIGHT
 		}
+		return Opening{Side: side, Index: d.Y*perCell + d.Index}
+	}
+	side := TOP
+	if d.Y == size {
+		side = BOTTOM
+	}
+	return Opening{Side: side, Index: d.X*perCell + d.Index}
+}
+
+// Edge is a route through one cell, from one of its doorways to another.
+type Edge struct {
+	To   Doorway
+	Cost int // in squares
+}
+
+// SolveLevel fills in the square counts at the given level for every room,
+// using the counts from the level below.
+func SolveLevel(rooms map[string]*Room, level int) {
+	defer FuncEnding(FuncStarting())
+	for _, room := range rooms {
+		SolveRecursive(rooms, room, level)
+		Verbosef("Level %d room %q has %d usable openings.", level, room.Name, len(room.squares[level]))
+	}
+}
+
+// SolveRecursive works out the fewest squares between every pair of a room's openings at the given level.
+// Openings that can't reach any other opening are left out entirely: going in one just means coming back out.
+func SolveRecursive(rooms map[string]*Room, room *Room, level int) {
+	grid := room.Recursive
+	size := len(grid)
+	perCell := Pow(size, level-1)
+
+	// Count how many cells have each doorway open.
+	// Inside the grid, a doorway is only usable if the cells on both sides have it open.
+	uses := make(map[Doorway]int)
+	for y, row := range grid {
+		for x, name := range row {
+			for op := range rooms[name].squares[level-1] {
+				uses[CellDoorway(x, y, op)]++
+			}
+		}
+	}
+	usable := func(d Doorway) bool {
+		return uses[d] == 2 || (uses[d] == 1 && d.IsOuter(size))
+	}
+
+	// Every route through a cell, from one usable doorway to another, is an edge.
+	edges := make(map[Doorway][]Edge)
+	for y, row := range grid {
+		for x, name := range row {
+			for from, tos := range rooms[name].squares[level-1] {
+				fromDoor := CellDoorway(x, y, from)
+				if !usable(fromDoor) {
+					continue
+				}
+				for to, cost := range tos {
+					toDoor := CellDoorway(x, y, to)
+					if usable(toDoor) {
+						edges[fromDoor] = append(edges[fromDoor], Edge{To: toDoor, Cost: cost})
+					}
+				}
+			}
+		}
+	}
+
+	// From every doorway in the outer wall, find the cheapest route to every other one.
+	for start := range uses {
+		if !start.IsOuter(size) {
+			continue
+		}
+		for end, cost := range Dijkstra(edges, start) {
+			if end != start && end.IsOuter(size) {
+				room.SetSquares(level, start.AsOpening(size, perCell), end.AsOpening(size, perCell), cost)
+			}
+		}
+	}
+}
+
+// Dijkstra returns the fewest squares from start to every doorway it can reach.
+func Dijkstra(edges map[Doorway][]Edge, start Doorway) map[Doorway]int {
+	nodes := make(map[Doorway]*PQNode)
+	var unvisited PriorityQueue
+	first := NewPQNode(NewPoint(start.X, start.Y), 0)
+	first.Door = start
+	nodes[start] = first
+	heap.Push(&unvisited, first)
+
+	for len(unvisited) > 0 {
+		cur := heap.Pop(&unvisited).(*PQNode) //nolint:forcetypeassert // We know this is always a PQNode.
+		cur.Visited = true
+		for _, edge := range edges[cur.Door] {
+			newCost := cur.MinCost + edge.Cost
+			existing := nodes[edge.To]
+			if existing == nil {
+				node := NewPQNode(NewPoint(edge.To.X, edge.To.Y), newCost)
+				node.Door = edge.To
+				node.From = cur
+				nodes[edge.To] = node
+				heap.Push(&unvisited, node)
+				continue
+			}
+			if !existing.Visited && newCost < existing.MinCost {
+				existing.From = cur
+				unvisited.Update(existing, newCost) // Re-sorts the queue.
+			}
+		}
+	}
+
+	rv := make(map[Doorway]int, len(nodes))
+	for door, node := range nodes {
+		rv[door] = node.MinCost
 	}
 	return rv
 }
@@ -258,21 +350,6 @@ type Side string
 
 func (s Side) String() string {
 	return string(s)
-}
-
-func (s Side) Opposite() Side {
-	switch s {
-	case TOP:
-		return BOTTOM
-	case BOTTOM:
-		return TOP
-	case LEFT:
-		return RIGHT
-	case RIGHT:
-		return LEFT
-	default:
-		panic(fmt.Errorf("cannot get opposite of unknown side %q", s))
-	}
 }
 
 const (
@@ -395,11 +472,11 @@ type Room struct {
 	Name      string
 	Recursive [][]string
 	Mundane   [][]string
-	steps     map[Side]map[Side]int
+	squares   map[int]map[Opening]map[Opening]int // level -> from -> to -> square count
 }
 
 func NewRoom(lines []string) *Room {
-	rv := &Room{steps: make(map[Side]map[Side]int)}
+	rv := &Room{squares: make(map[int]map[Opening]map[Opening]int)}
 	rv.Name = strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(lines[0]), `Room "`), `":`)
 
 	startI := 2
@@ -426,19 +503,20 @@ func (r *Room) String() string {
 	)
 }
 
-func (r *Room) GetSteps(from, to Side) (int, bool) {
-	if r.steps[from] == nil {
-		return 0, false
-	}
-	rv, ok := r.steps[from][to]
+// GetSquares returns how many squares it takes to cross this room at the given level, and whether it's possible.
+func (r *Room) GetSquares(level int, from, to Opening) (int, bool) {
+	rv, ok := r.squares[level][from][to]
 	return rv, ok
 }
 
-func (r *Room) SetSteps(from, to Side, count int) {
-	if r.steps[from] == nil {
-		r.steps[from] = make(map[Side]int)
+func (r *Room) SetSquares(level int, from, to Opening, count int) {
+	if r.squares[level] == nil {
+		r.squares[level] = make(map[Opening]map[Opening]int)
 	}
-	r.steps[from][to] = count
+	if r.squares[level][from] == nil {
+		r.squares[level][from] = make(map[Opening]int)
+	}
+	r.squares[level][from][to] = count
 }
 
 type Input struct {
@@ -478,9 +556,11 @@ func ParseInput(lines []string) (*Input, error) {
 // PQNode is a node for use in a priority queue.
 type PQNode struct {
 	Loc     *Point
+	Door    Doorway // Which doorway this node is (recursive search only).
 	MinCost int
 	Index   int
 	Visited bool
+	From    *PQNode
 }
 
 func NewPQNode(loc *Point, minCost int) *PQNode {
