@@ -12,7 +12,8 @@ import (
 	"unicode/utf8"
 )
 
-const DEFAULT_COUNT = 0
+// The count for this program is the number of times to recurs the rooms.
+const DEFAULT_COUNT = 8
 
 // Solve is the main entry point to finding a solution.
 // The string it returns should be (or include) the answer.
@@ -23,9 +24,70 @@ func Solve(params *Params) (string, error) {
 		return "", err
 	}
 	Debugf("Parsed Input:\n%s", input)
+	rooms := make(map[string]*Room)
+	for _, room := range input.Rooms {
+		rooms[room.Name] = room
+	}
+	OutputFloor(rooms, params.Count)
 	// TODO: Solve the problem!
 	answer := -999999999999999999
 	return fmt.Sprintf("%d", answer), nil
+}
+
+func OutputFloor(rooms map[string]*Room, count int) {
+	floor := rooms["T"].Recursive
+	roomWidth := len(floor)
+	if Pow(roomWidth, count+2) > 1000 {
+		Stdoutf("Not outputting floor because it would be too big.")
+		return
+	}
+
+	for c := 0; c < count; c++ {
+		newFloor := make([][]string, len(floor)*roomWidth)
+		for y, row := range floor {
+			for y2 := 0; y2 < roomWidth; y2++ {
+				newFloor[y*roomWidth+y2] = make([]string, len(floor)*roomWidth)
+			}
+			for x, name := range row {
+				r2 := rooms[name]
+				for y2 := 0; y2 < roomWidth; y2++ {
+					if r2 == nil {
+						panic(fmt.Errorf("room %s not found", name))
+					}
+					copy(newFloor[y*roomWidth+y2][x*roomWidth:], r2.Recursive[y2])
+				}
+			}
+		}
+		floor = newFloor
+	}
+
+	Stdoutf("Floorplan:\n%s", CreateIndexedGridString(floor, []*Point(nil), nil))
+
+	newFloor := make([][]string, len(floor)*roomWidth)
+	for y, row := range floor {
+		for y2 := 0; y2 < roomWidth; y2++ {
+			newFloor[y*roomWidth+y2] = make([]string, len(floor)*roomWidth)
+		}
+		for x, name := range row {
+			r2 := rooms[name]
+			for y2 := 0; y2 < roomWidth; y2++ {
+				if r2 == nil {
+					panic(fmt.Errorf("room %s not found", name))
+				}
+				copy(newFloor[y*roomWidth+y2][x*roomWidth:], r2.Mundane[y2])
+			}
+		}
+	}
+
+	Stdoutf("Floor:\n%s", CreateIndexedGridString(newFloor, []*Point(nil), nil))
+}
+
+func Pow(base, exp int) int {
+	rv := 1
+	for i := 0; i < exp; i++ {
+		rv *= base
+	}
+	return rv
 }
 
 type Room struct {
@@ -88,6 +150,7 @@ func ParseInput(lines []string) (*Input, error) {
 			startI = i + 1
 		}
 	}
+	rv.Rooms = append(rv.Rooms, NewRoom(lines[startI:]))
 	return &rv, nil
 }
 
