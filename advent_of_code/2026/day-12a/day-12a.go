@@ -35,6 +35,69 @@ func Solve(params *Params) (string, error) {
 	return fmt.Sprintf("%d", answer), nil
 }
 
+func SolveMundane(floor [][]string, startSide, stopSide Side) (int, bool) {
+	start := GetOpening(floor, startSide)
+	stop := GetOpening(floor, stopSide)
+	_, _ = start, stop
+	// TODO: Finish this.
+	return -1, false
+}
+
+type Side string
+
+const (
+	TOP    = Side("T")
+	BOTTOM = Side("B")
+	LEFT   = Side("L")
+	RIGHT  = Side("R")
+
+	WALL  = "#"
+	SPACE = "."
+)
+
+// GetOpening returns the point on the desired side that has a SPACE.
+func GetOpening(floor [][]string, side Side) *Point {
+	if len(floor) == 0 || len(floor[0]) == 0 {
+		return nil
+	}
+	switch side {
+	case TOP:
+		y := 0
+		for x := 0; x < len(floor[y]); x++ {
+			if floor[y][x] == SPACE {
+				return NewPoint(x, y)
+			}
+		}
+	case BOTTOM:
+		y := len(floor) - 1
+		for x := 0; x < len(floor[y]); x++ {
+			if floor[y][x] == SPACE {
+				return NewPoint(x, y)
+			}
+		}
+	case LEFT:
+		x := 0
+		for y := 0; y < len(floor); y++ {
+			if floor[y][x] == SPACE {
+				return NewPoint(x, y)
+			}
+		}
+	case RIGHT:
+		x := len(floor[0]) - 1
+		for y := 0; y < len(floor); y++ {
+			if floor[y][x] == SPACE {
+				return NewPoint(x, y)
+			}
+		}
+	default:
+		panic(fmt.Errorf("unknown side %q", side))
+	}
+	return nil
+}
+
+// OutputFloor will print (to STDOUT) both the floorplan (the letters) and the full expanded floor.
+// If the floorplan will be more than 200x200, this doesn't really do anything.
+// If the full expaned floor is more than 200x200, its output is skipped (only the floorplan is printed).
 func OutputFloor(rooms map[string]*Room, count int) {
 	floor := rooms["T"].Recursive
 	roomWidth := len(floor)
@@ -88,6 +151,8 @@ func OutputFloor(rooms map[string]*Room, count int) {
 	Stdoutf("Floor:\n%s", CreateIndexedGridString(newFloor, []*Point(nil), nil))
 }
 
+// Pow returns base rased to the exp power.
+// It only works exp >= 0. It's also slow.
 func Pow(base, exp int) int {
 	rv := 1
 	for i := 0; i < exp; i++ {
@@ -100,10 +165,11 @@ type Room struct {
 	Name      string
 	Recursive [][]string
 	Mundane   [][]string
+	steps     map[Side]map[Side]int
 }
 
 func NewRoom(lines []string) *Room {
-	rv := &Room{}
+	rv := &Room{steps: make(map[Side]map[Side]int)}
 	rv.Name = strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(lines[0]), `Room "`), `":`)
 
 	startI := 2
@@ -130,6 +196,21 @@ func (r *Room) String() string {
 	)
 }
 
+func (r *Room) GetSteps(from, to Side) (int, bool) {
+	if r.steps[from] == nil {
+		return 0, false
+	}
+	rv, ok := r.steps[from][to]
+	return rv, ok
+}
+
+func (r *Room) SetSteps(from, to Side, count int) {
+	if r.steps[from] == nil {
+		r.steps[from] = make(map[Side]int)
+	}
+	r.steps[from][to] = count
+}
+
 type Input struct {
 	Rooms []*Room
 }
@@ -143,7 +224,7 @@ func (i Input) String() string {
 	// MapSlice(slice, mapper) slice  or  MapPSlice  or  MapSliceP
 	// CreateIndexedGridString(grid, color, highlight) string  or  CreateIndexedGridStringBz  or  CreateIndexedGridStringNums
 	// CreateIndexedGridStringFunc(grid, converter, color, highlight)
-	return fmt.Sprintf("Rooms (%d):\n", len(i.Rooms)) + StringJoin(i.Rooms, "\n\n")
+	return fmt.Sprintf("Rooms (%d):\n", len(i.Rooms)) + StringNumberJoin(i.Rooms, 1, "\n\n")
 }
 
 func ParseInput(lines []string) (*Input, error) {
