@@ -184,6 +184,11 @@ func (s *Solver) CalculateNext() {
 	s.Last = cur
 	Debugf("Analyzing %s", cur)
 
+	if EqualPoints(cur.Loc, s.Stop) {
+		s.Solution = cur.MinCost
+		return
+	}
+
 	nextPoints := s.GetNextMoves(cur)
 	for _, nextPoint := range nextPoints {
 		existing := s.Nodes[nextPoint.Y][nextPoint.X]
@@ -192,20 +197,14 @@ func (s *Solver) CalculateNext() {
 				continue
 			}
 			if existing.MinCost > cur.MinCost+1 {
-				existing.MinCost = cur.MinCost + 1
-				existing.From = cur
+				s.Unvisited.Update(existing, cur.MinCost+1)
 			}
 			continue
 		}
 
 		node := NewPQNode(nextPoint, cur.MinCost+1)
 		heap.Push(&s.Unvisited, node)
-		node.From = cur
 		s.Nodes[nextPoint.Y][nextPoint.X] = node
-
-		if EqualPoints(nextPoint, s.Stop) {
-			s.Solution = node.MinCost
-		}
 	}
 }
 
@@ -467,7 +466,6 @@ type PQNode struct {
 	MinCost int
 	Index   int
 	Visited bool
-	From    *PQNode
 }
 
 func NewPQNode(loc *Point, minCost int) *PQNode {
