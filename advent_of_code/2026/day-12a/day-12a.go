@@ -67,8 +67,8 @@ func SolveMundane(room *Room) {
 				continue
 			}
 
-			room.SetSteps(startSide, stopSide, steps[stop.Y][stop.X])
-			room.SetSteps(stopSide, startSide, steps[stop.Y][stop.X])
+			room.SetSteps(startSide, stopSide, steps[stop.Y][stop.X]+1)
+			room.SetSteps(stopSide, startSide, steps[stop.Y][stop.X]+1)
 			if debug {
 				Stderrf("Room %q from %s to %s is %d steps:\n%s", room.Name, startSide, stopSide, steps[stop.Y][stop.X],
 					CreateIndexedGridString(room.Mundane, []*Point{start, stop}, TracePath(froms, stop)))
@@ -258,6 +258,21 @@ type Side string
 
 func (s Side) String() string {
 	return string(s)
+}
+
+func (s Side) Opposite() Side {
+	switch s {
+	case TOP:
+		return BOTTOM
+	case BOTTOM:
+		return TOP
+	case LEFT:
+		return RIGHT
+	case RIGHT:
+		return LEFT
+	default:
+		panic(fmt.Errorf("cannot get opposite of unknown side %q", s))
+	}
 }
 
 const (
