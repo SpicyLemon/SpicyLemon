@@ -44,46 +44,89 @@ func SolveAllMundane(rooms map[string]*Room) {
 	}
 }
 
-var sidePairs = []*SidePair{
-	NewSidePair(LEFT, RIGHT),
-	NewSidePair(LEFT, TOP),
-	NewSidePair(LEFT, BOTTOM),
-	NewSidePair(TOP, BOTTOM),
-	NewSidePair(TOP, RIGHT),
-	NewSidePair(BOTTOM, RIGHT),
-}
-
 func SolveMundane(room *Room) {
-	for _, sp := range sidePairs {
-		steps, ok := SolveMundaneSingle(room, sp.Start, sp.Stop)
-		if ok {
-			room.SetSteps(sp.Start, sp.Stop, steps)
-			room.SetSteps(sp.Stop, sp.Start, steps)
-		}
-	}
-}
-
-func SolveMundaneSingle(room *Room, startSide, stopSide Side) (int, bool) {
 	defer FuncEnding(FuncStarting())
-	start := GetOpening(room.Mundane, startSide)
-	stop := GetOpening(room.Mundane, stopSide)
-	slvr := NewMundaneSolver(room.Mundane, start, stop)
-	slvr.Wander()
-	if slvr.Solution != nil {
-		if debug {
-			Stderrf("Room %q from %s to %s (%d):\n%s", room.Name, startSide, stopSide, len(slvr.Solution),
-				CreateIndexedGridString(room.Mundane, []*Point{start, stop}, slvr.Solution))
+	for _, startSide := range []Side{LEFT, TOP, BOTTOM} {
+		start := GetOpening(room.Mundane, startSide)
+		steps, froms := BFS(room.Mundane, start)
+		for _, stopSide := range []Side{RIGHT, TOP, BOTTOM} {
+			// No need to go back to the same side.
+			// Also, top to bottom should equal bottom to top, so we skip bottom to top.
+			if startSide == stopSide || (startSide == BOTTOM && stopSide == TOP) {
+				continue
+			}
+
+			stop := GetOpening(room.Mundane, stopSide)
+			if steps[stop.Y][stop.X] < 0 {
+				// No path between these sides.
+				if debug {
+					pts := []*Point{start, stop}
+					Stderrf("Room %q has no path from %s to %s.\n%s", room.Name, startSide, stopSide,
+						CreateIndexedGridString(room.Mundane, pts, pts))
+				}
+				continue
+			}
+
+			room.SetSteps(startSide, stopSide, steps[stop.Y][stop.X])
+			room.SetSteps(stopSide, startSide, steps[stop.Y][stop.X])
+			if debug {
+				Stderrf("Room %q from %s to %s is %d steps:\n%s", room.Name, startSide, stopSide, steps[stop.Y][stop.X],
+					CreateIndexedGridString(room.Mundane, []*Point{start, stop}, TracePath(froms, stop)))
+			}
 		}
-		return len(slvr.Solution), true
 	}
-	if debug {
-		Stderrf("Room %q has no path from %s to %s.\n%s", room.Name, startSide, stopSide,
-			CreateIndexedGridString(room.Mundane, nil, []*Point{start, stop}))
-	}
-	return -1, false
 }
 
-type MundaneSolver struct {
+// TracePath will find the path of points that leads to the stopping point.
+// The stop point will be the last entry in the returned list.
+func TracePath(froms [][]*Point, stop *Point) []*Point {
+	var rv []*Point
+	cur := stop
+	for cur != nil {
+		rv = append(rv, cur)
+		cur = froms[cur.Y][cur.X]
+	}
+	slices.Reverse(rv)
+	return rv
+}
+
+// BFS returns how many steps each square is from start (-1 = never reached),
+// and which square each one was reached from (for rebuilding paths).
+func BFS(floor [][]string, start *Point) ([][]int, [][]*Point) {
+	defer FuncEnding(FuncStarting())
+	steps := make([][]int, len(floor))
+	froms := make([][]*Point, len(floor))
+	for y := range floor {
+		steps[y] = make([]int, len(floor[y]))
+		froms[y] = make([]*Point, len(floor[y]))
+		for x := range steps[y] {
+			steps[y][x] = -1 // -1 means "no number yet."
+		}
+	}
+
+	steps[start.Y][start.X] = 0
+	todo := []*Point{start}
+
+	for len(todo) > 0 {
+		// Pop off the first one.
+		cur := todo[0]
+		todo = todo[1:]
+
+		for _, d := range DAllDirs {
+			next := AddPoints(cur, d)
+			if !CanGo(floor, next) || steps[next.Y][next.X] != -1 {
+				continue // Wall, off the grid, or already numbered.
+			}
+			steps[next.Y][next.X] = steps[cur.Y][cur.X] + 1
+			froms[next.Y][next.X] = cur
+			todo = append(todo, next)
+		}
+	}
+
+	return steps, froms
+}
+
+type Solver struct {
 	Floor     [][]string
 	Start     *Point
 	Stop      *Point
@@ -91,16 +134,17 @@ type MundaneSolver struct {
 	Unvisited PriorityQueue
 	Visited   int
 	Last      *PQNode
-	Solution  []*Point
+	Solution  int
 }
 
-func NewMundaneSolver(floor [][]string, start, stop *Point) *MundaneSolver {
-	rv := &MundaneSolver{
+func NewSolver(floor [][]string, start, stop *Point) *Solver {
+	rv := &Solver{
 		Floor:     floor,
 		Start:     start,
 		Stop:      stop,
 		Nodes:     make([][]*PQNode, len(floor)),
 		Unvisited: make(PriorityQueue, 0, len(floor)*len(floor[0])/2),
+		Solution:  -1,
 	}
 	for y := range floor {
 		rv.Nodes[y] = make([]*PQNode, len(floor[y]))
@@ -110,14 +154,14 @@ func NewMundaneSolver(floor [][]string, start, stop *Point) *MundaneSolver {
 	return rv
 }
 
-func (s *MundaneSolver) String() string {
+func (s *Solver) String() string {
 	if s == nil {
-		return "<nil:*MundaneSolver>"
+		return "<nil:*Solver>"
 	}
-	return fmt.Sprintf("Unvisited: %d, Visited: %d, Solution: %s", len(s.Unvisited), s.Visited, PathString(s.Solution))
+	return fmt.Sprintf("Unvisited: %d, Visited: %d, Solution: %d", len(s.Unvisited), s.Visited, s.Solution)
 }
 
-func (s *MundaneSolver) Wander() {
+func (s *Solver) Wander() {
 	defer FuncEnding(FuncStarting())
 	i := 0
 	for !s.IsDone() {
@@ -129,11 +173,11 @@ func (s *MundaneSolver) Wander() {
 	}
 	Verbosef("Finished after %d moves.", i)
 	if debug {
-		Stderrf("Solution: %s", PathString(s.Solution))
+		Stderrf("Solution: %d", s.Solution)
 	}
 }
 
-func (s *MundaneSolver) CalculateNext() {
+func (s *Solver) CalculateNext() {
 	defer FuncEnding(FuncStarting())
 	cur := heap.Pop(&s.Unvisited).(*PQNode) //nolint:forcetypeassert // We know this is always a PQNode, and want to panic otherwise.
 	cur.Visited = true
@@ -160,21 +204,13 @@ func (s *MundaneSolver) CalculateNext() {
 		s.Nodes[nextPoint.Y][nextPoint.X] = node
 
 		if EqualPoints(nextPoint, s.Stop) {
-			path := make([]*Point, 0, cur.MinCost+1)
-			path = append(path, nextPoint)
-			pqn := cur
-			for pqn != nil {
-				path = append(path, pqn.Loc)
-				pqn = pqn.From
-			}
-			slices.Reverse(path)
-			s.Solution = path
+			s.Solution = node.MinCost
 		}
 	}
 }
 
-func (s *MundaneSolver) IsDone() bool {
-	return len(s.Unvisited) == 0 || len(s.Solution) != 0
+func (s *Solver) IsDone() bool {
+	return len(s.Unvisited) == 0 || s.Solution > 0
 }
 
 var (
@@ -186,7 +222,7 @@ var (
 	DAllDirs = []*Point{DUp, DRight, DDown, DLeft}
 )
 
-func (s *MundaneSolver) GetNextMoves(from *PQNode) []*Point {
+func (s *Solver) GetNextMoves(from *PQNode) []*Point {
 	var rv []*Point
 	for _, d := range DAllDirs {
 		p := AddPoints(from.Loc, d)
@@ -234,22 +270,6 @@ const (
 	WALL  = "#"
 	SPACE = "."
 )
-
-type SidePair struct {
-	Start Side
-	Stop  Side
-}
-
-func NewSidePair(start, stop Side) *SidePair {
-	return &SidePair{Start: start, Stop: stop}
-}
-
-func (s *SidePair) String() string {
-	if s == nil {
-		return "<nil:*SidePair>"
-	}
-	return fmt.Sprintf("[%s,%s]", s.Start, s.Stop)
-}
 
 // GetOpening returns the point on the desired side that has a SPACE.
 func GetOpening(floor [][]string, side Side) *Point {
