@@ -167,7 +167,7 @@ func (o Opening) String() string {
 	return fmt.Sprintf("%s%d", o.Side, o.Index)
 }
 
-// Doorway is a gap in the wall between two neighbouring cells of a Recursive grid,
+// Doorway is a gap in the wall between two neighboring cells of a Recursive grid,
 // or between an edge cell and the outside.
 // Vertical doorways are in the wall on the left of column X; horizontal ones are in the wall above row Y.
 // Index says which of the gaps in that shared wall it is (the cell's Opening.Index on that side).
@@ -202,7 +202,7 @@ func (d Doorway) IsOuter(size int) bool {
 }
 
 // AsOpening converts a doorway in the outer wall into an opening of the whole room.
-// perCell is how many openings each cell has per side.
+// The perCell arg is how many openings each cell has per side.
 func (d Doorway) AsOpening(size, perCell int) Opening {
 	if d.Vertical {
 		side := LEFT

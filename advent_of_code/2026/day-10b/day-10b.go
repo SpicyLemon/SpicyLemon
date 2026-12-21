@@ -92,7 +92,7 @@ func GetMinStepsToShelters(region *Region) [][]int {
 
 const (
 	// BIG_NUMBER is a number larger than any min-cost should be,
-	// but small enough to not overflow if we add to it (e.g. MinCost+1)
+	// but small enough to not overflow if we add to it (e.g. MinCost+1).
 	BIG_NUMBER = 1_000_000_000_000
 )
 
